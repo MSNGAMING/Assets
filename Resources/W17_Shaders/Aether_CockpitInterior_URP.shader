@@ -1,0 +1,146 @@
+Shader "Aether/CockpitInterior_URP"
+{
+    Properties
+    {
+        _BaseMap ("Cockpit Albedo", 2D) = "white" {}
+        _BaseColor ("Base Tint", Color) = (0.14, 0.14, 0.15, 1)
+        _OcclusionMap ("Baked Cockpit AO (G)", 2D) = "white" {}
+        _OcclusionStrength ("Cockpit AO Depth", Range(0, 1)) = 0.85
+        _CarbonMask ("Carbon Fiber Weight", Range(0, 1)) = 0.78
+        _CarbonScale ("Carbon 2x2 Twill Scale", Float) = 95.0
+        _Smoothness ("Clear Carbon Smoothness", Range(0, 1)) = 0.68
+        _AlcantaraRoughness ("Alcantara Grip Roughness", Range(0.5, 1.0)) = 0.92
+        [HDR] _EmissionColor ("Dash / Shift-LED Emission", Color) = (0, 0, 0, 1)
+        _EmissionMap ("Dash / LED Emission Mask", 2D) = "black" {}
+    }
+
+    SubShader
+    {
+        Tags { "RenderType"="Opaque" "RenderPipeline"="UniversalPipeline" "Queue"="Geometry" }
+        LOD 250
+
+        Pass
+        {
+            Name "ForwardLit"
+            Tags { "LightMode"="UniversalForward" }
+            Cull Back
+            ZWrite On
+
+            HLSLPROGRAM
+            #pragma target 3.0
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
+            #pragma multi_compile_fog
+            #pragma multi_compile_instancing
+
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+
+            TEXTURE2D(_BaseMap);      SAMPLER(sampler_BaseMap);
+            TEXTURE2D(_OcclusionMap); SAMPLER(sampler_OcclusionMap);
+            TEXTURE2D(_EmissionMap);  SAMPLER(sampler_EmissionMap);
+
+            float _AetherControlActive;
+            float _AetherShaderTier;
+
+            CBUFFER_START(UnityPerMaterial)
+                float4 _BaseMap_ST;
+                float4 _BaseColor;
+                float4 _EmissionColor;
+                float _OcclusionStrength;
+                float _CarbonMask;
+                float _CarbonScale;
+                float _Smoothness;
+                float _AlcantaraRoughness;
+            CBUFFER_END
+
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS   : NORMAL;
+                float2 uv         : TEXCOORD0;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float2 uv         : TEXCOORD0;
+                float3 positionWS : TEXCOORD1;
+                float3 normalWS   : TEXCOORD2;
+                float  fogFactor  : TEXCOORD3;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            // Zero-texture analytical 2x2 diagonal twill carbon-fiber weave pattern (half-ALU mobile fast)
+            half AetherCarbonTwill(float2 uv, float scale)
+            {
+                float2 p = uv * scale;
+                float2 cell = floor(p);
+                float2 f = frac(p);
+                float diag = fmod(cell.x + cell.y, 4.0);
+                float warp = step(diag, 1.5);
+                float strand = warp > 0.5 ? sin(f.x * 3.14159) : sin(f.y * 3.14159);
+                return (half)(0.78 + 0.22 * strand * (warp > 0.5 ? 1.0 : -0.45));
+            }
+
+            Varyings vert(Attributes IN)
+            {
+                Varyings OUT;
+                UNITY_SETUP_INSTANCE_ID(IN);
+                UNITY_TRANSFER_INSTANCE_ID(IN, OUT);
+                VertexPositionInputs pi = GetVertexPositionInputs(IN.positionOS.xyz);
+                OUT.positionCS = pi.positionCS;
+                OUT.positionWS = pi.positionWS;
+                OUT.normalWS = TransformObjectToWorldNormal(IN.normalOS);
+                OUT.uv = TRANSFORM_TEX(IN.uv, _BaseMap);
+                OUT.fogFactor = ComputeFogFactor(pi.positionCS.z);
+                return OUT;
+            }
+
+            half4 frag(Varyings IN) : SV_Target
+            {
+                UNITY_SETUP_INSTANCE_ID(IN);
+
+                half4 baseSample = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, IN.uv);
+                half3 albedo = baseSample.rgb * (half3)_BaseColor.rgb;
+                half aoSample = SAMPLE_TEXTURE2D(_OcclusionMap, sampler_OcclusionMap, IN.uv).g;
+                half ao = lerp(1.0h, aoSample, (half)_OcclusionStrength);
+
+                half tier = _AetherControlActive > 0.5 ? (half)_AetherShaderTier : 2.0h;
+                half carbonW = (half)_CarbonMask;
+
+                // Apply analytical 2x2 carbon twill weave on Mid/High/Ultra tiers (zero extra texture fetch!)
+                half twill = tier >= 1.0h ? AetherCarbonTwill(IN.uv, _CarbonScale) : 1.0h;
+                albedo *= lerp(1.0h, twill, carbonW * 0.55h);
+
+                half smoothness = lerp(1.0h - (half)_AlcantaraRoughness, (half)_Smoothness * saturate(twill), carbonW);
+                half3 emissive = SAMPLE_TEXTURE2D(_EmissionMap, sampler_EmissionMap, IN.uv).rgb * (half3)_EmissionColor.rgb;
+
+                InputData inputData = (InputData)0;
+                inputData.positionWS = IN.positionWS;
+                inputData.normalWS = normalize((half3)IN.normalWS);
+                inputData.viewDirectionWS = (half3)GetWorldSpaceNormalizeViewDir(IN.positionWS);
+                inputData.shadowCoord = TransformWorldToShadowCoord(IN.positionWS);
+                inputData.fogCoord = IN.fogFactor;
+                inputData.bakedGI = SampleSH(inputData.normalWS);
+                inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(IN.positionCS);
+
+                SurfaceData surfaceData = (SurfaceData)0;
+                surfaceData.albedo = albedo;
+                surfaceData.metallic = carbonW * 0.14h;
+                surfaceData.smoothness = saturate(smoothness);
+                surfaceData.occlusion = ao;
+                surfaceData.emission = emissive;
+                surfaceData.alpha = 1.0h;
+
+                half4 col = UniversalFragmentPBR(inputData, surfaceData);
+                col.rgb = MixFog(col.rgb, inputData.fogCoord);
+                return col;
+            }
+            ENDHLSL
+        }
+    }
+    FallBack "Universal Render Pipeline/Lit"
+}

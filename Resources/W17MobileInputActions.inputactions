@@ -1,0 +1,248 @@
+{
+  "name": "W17MobileInputActions",
+  "maps": [
+    {
+      "name": "Drive",
+      "id": "a1b2c3d4-0001-4000-8000-000000000001",
+      "actions": [
+        {
+          "name": "TiltGravity",
+          "type": "Value",
+          "id": "a1b2c3d4-0002-4000-8000-000000000002",
+          "expectedControlType": "Vector3"
+        },
+        {
+          "name": "TiltAccelerometer",
+          "type": "Value",
+          "id": "a1b2c3d4-0003-4000-8000-000000000003",
+          "expectedControlType": "Vector3"
+        },
+        {
+          "name": "SteerAxis",
+          "type": "Value",
+          "id": "a1b2c3d4-0004-4000-8000-000000000004",
+          "expectedControlType": "Axis"
+        },
+        {
+          "name": "Throttle",
+          "type": "Value",
+          "id": "a1b2c3d4-0005-4000-8000-000000000005",
+          "expectedControlType": "Axis"
+        },
+        {
+          "name": "Brake",
+          "type": "Value",
+          "id": "a1b2c3d4-0006-4000-8000-000000000006",
+          "expectedControlType": "Axis"
+        },
+        {
+          "name": "ActiveAero",
+          "type": "Button",
+          "id": "a1b2c3d4-0007-4000-8000-000000000007",
+          "expectedControlType": "Button"
+        },
+        {
+          "name": "ManualOverride",
+          "type": "Button",
+          "id": "a1b2c3d4-0008-4000-8000-000000000008",
+          "expectedControlType": "Button"
+        },
+        {
+          "name": "CycleTC",
+          "type": "Button",
+          "id": "a1b2c3d4-0009-4000-8000-000000000009",
+          "expectedControlType": "Button"
+        },
+        {
+          "name": "CycleERS",
+          "type": "Button",
+          "id": "a1b2c3d4-0010-4000-8000-000000000010",
+          "expectedControlType": "Button"
+        },
+        {
+          "name": "CalibrateTilt",
+          "type": "Button",
+          "id": "a1b2c3d4-0011-4000-8000-000000000011",
+          "expectedControlType": "Button"
+        },
+        {
+          "name": "PitLimiter",
+          "type": "Button",
+          "id": "a1b2c3d4-0012-4000-8000-000000000012",
+          "expectedControlType": "Button"
+        },
+        {
+          "name": "Upshift",
+          "type": "Button",
+          "id": "a1b2c3d4-0013-4000-8000-000000000013",
+          "expectedControlType": "Button"
+        },
+        {
+          "name": "Downshift",
+          "type": "Button",
+          "id": "a1b2c3d4-0014-4000-8000-000000000014",
+          "expectedControlType": "Button"
+        }
+      ],
+      "bindings": [
+        {
+          "name": "",
+          "id": "b1000001-0001-4000-8000-000000000001",
+          "path": "<GravitySensor>/gravity",
+          "action": "TiltGravity"
+        },
+        {
+          "name": "",
+          "id": "b1000002-0001-4000-8000-000000000002",
+          "path": "<Accelerometer>/acceleration",
+          "action": "TiltAccelerometer"
+        },
+        {
+          "name": "",
+          "id": "b1000003-0001-4000-8000-000000000003",
+          "path": "<Gamepad>/leftStick/x",
+          "action": "SteerAxis"
+        },
+        {
+          "name": "AD",
+          "id": "b1000003-0002-4000-8000-000000000003",
+          "path": "1DAxis",
+          "action": "SteerAxis",
+          "isComposite": true
+        },
+        {
+          "name": "negative",
+          "id": "b1000003-0003-4000-8000-000000000003",
+          "path": "<Keyboard>/a",
+          "action": "SteerAxis",
+          "isPartOfComposite": true
+        },
+        {
+          "name": "positive",
+          "id": "b1000003-0004-4000-8000-000000000003",
+          "path": "<Keyboard>/d",
+          "action": "SteerAxis",
+          "isPartOfComposite": true
+        },
+        {
+          "name": "",
+          "id": "b1000004-0001-4000-8000-000000000004",
+          "path": "<Gamepad>/rightTrigger",
+          "action": "Throttle"
+        },
+        {
+          "name": "",
+          "id": "b1000005-0001-4000-8000-000000000005",
+          "path": "<Keyboard>/w",
+          "action": "Throttle"
+        },
+        {
+          "name": "",
+          "id": "b1000005-0002-4000-8000-000000000005",
+          "path": "<Keyboard>/upArrow",
+          "action": "Throttle"
+        },
+        {
+          "name": "",
+          "id": "b1000006-0001-4000-8000-000000000006",
+          "path": "<Gamepad>/leftTrigger",
+          "action": "Brake"
+        },
+        {
+          "name": "",
+          "id": "b1000007-0001-4000-8000-000000000007",
+          "path": "<Keyboard>/s",
+          "action": "Brake"
+        },
+        {
+          "name": "",
+          "id": "b1000007-0002-4000-8000-000000000007",
+          "path": "<Keyboard>/downArrow",
+          "action": "Brake"
+        },
+        {
+          "name": "",
+          "id": "b1000008-0001-4000-8000-000000000008",
+          "path": "<Keyboard>/x",
+          "action": "ActiveAero"
+        },
+        {
+          "name": "",
+          "id": "b1000009-0001-4000-8000-000000000009",
+          "path": "<Keyboard>/leftShift",
+          "action": "ManualOverride"
+        },
+        {
+          "name": "",
+          "id": "b1000010-0001-4000-8000-000000000010",
+          "path": "<Keyboard>/t",
+          "action": "CycleTC"
+        },
+        {
+          "name": "",
+          "id": "b1000011-0001-4000-8000-000000000011",
+          "path": "<Keyboard>/e",
+          "action": "CycleERS"
+        },
+        {
+          "name": "",
+          "id": "b1000012-0001-4000-8000-000000000012",
+          "path": "<Keyboard>/c",
+          "action": "CalibrateTilt"
+        },
+        {
+          "name": "",
+          "id": "b1000013-0001-4000-8000-000000000013",
+          "path": "<Keyboard>/l",
+          "action": "PitLimiter"
+        },
+        {
+          "name": "",
+          "id": "b1000014-0001-4000-8000-000000000014",
+          "path": "<Keyboard>/f",
+          "action": "Upshift"
+        },
+        {
+          "name": "",
+          "id": "b1000015-0001-4000-8000-000000000015",
+          "path": "<Keyboard>/q",
+          "action": "Downshift"
+        }
+      ]
+    }
+  ],
+  "controlSchemes": [
+    {
+      "name": "MobileTilt",
+      "bindingGroup": "MobileTilt",
+      "devices": [
+        {
+          "devicePath": "<Touchscreen>",
+          "isOptional": false
+        },
+        {
+          "devicePath": "<GravitySensor>",
+          "isOptional": true
+        },
+        {
+          "devicePath": "<Accelerometer>",
+          "isOptional": true
+        }
+      ]
+    },
+    {
+      "name": "KeyboardGamepad",
+      "bindingGroup": "KeyboardGamepad",
+      "devices": [
+        {
+          "devicePath": "<Keyboard>",
+          "isOptional": true
+        },
+        {
+          "devicePath": "<Gamepad>",
+          "isOptional": true
+        }
+      ]
+    }
+  ]
+}
