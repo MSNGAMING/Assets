@@ -226,7 +226,6 @@ namespace Aether.EditorTools
 
         private static void SetupCarReflectionProbe(Transform carRoot)
         {
-            Transform parent = carRoot != null ? carRoot : null;
             GameObject probeGo = GameObject.Find("W17_SimReflectionProbe");
             if (probeGo == null)
             {
@@ -234,15 +233,14 @@ namespace Aether.EditorTools
                 Undo.RegisterCreatedObjectUndo(probeGo, "Create Sim Reflection Probe");
             }
 
-            if (parent != null)
+            GameObject sysRoot = GameObject.Find("W17_SceneSystems");
+            if (sysRoot == null)
             {
-                probeGo.transform.SetParent(parent, false);
-                probeGo.transform.localPosition = new Vector3(0f, 1.75f, 0f);
+                sysRoot = new GameObject("W17_SceneSystems");
+                Undo.RegisterCreatedObjectUndo(sysRoot, "Create W17_SceneSystems");
             }
-            else
-            {
-                probeGo.transform.position = new Vector3(0f, 1.5f, 0f);
-            }
+            probeGo.transform.SetParent(sysRoot.transform, false);
+            probeGo.transform.position = carRoot != null ? carRoot.position + new Vector3(0f, 1.75f, 0f) : new Vector3(0f, 1.5f, 0f);
 
             ReflectionProbe probe = probeGo.GetComponent<ReflectionProbe>();
             if (probe == null) probe = Undo.AddComponent<ReflectionProbe>(probeGo);

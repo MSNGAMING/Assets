@@ -52,6 +52,10 @@ namespace Aether.Sim
         private bool caliperPivotsBuilt;
         private MaterialPropertyBlock propBlock;
         private Material sparksMaterial;
+        private readonly Color[] lastDiscGlow = new Color[4];
+        private readonly bool[] discGlowInitialized = new bool[4];
+        private bool rainLightInitialized;
+        private bool lastRainLedOn;
 
         public void AutoWireFromCarHierarchy(AetherVehiclePhysics physics)
         {
@@ -63,12 +67,7 @@ namespace Aether.Sim
 
             Transform rainT = FindChild(root, "rainlight_ers") ?? FindChild(root, "RainLight_ERS") ?? FindChild(root, "rearwing_top.005");
             rainLightRenderer = rainT != null ? rainT.GetComponentInChildren<Renderer>(true) : null;
-
-            if (rainLightRenderer != null)
-            {
-                foreach (Material m in rainLightRenderer.sharedMaterials)
-                    if (m != null) m.EnableKeyword("_EMISSION");
-            }
+            rainLightInitialized = false;
 
             string[] discNames = { "disc_fl", "disc_fr", "disc_rl", "disc_rr" };
             string[] acDiscFallbacks = { "g_Disc_LF", "g_Disc_RF", "g_Disc_LR", "g_Disc_RR" };
@@ -80,11 +79,7 @@ namespace Aether.Sim
             {
                 Transform dt = FindChild(root, discNames[i]) ?? FindChild(root, acDiscFallbacks[i]);
                 brakeDiscRenderers[i] = dt != null ? dt.GetComponentInChildren<Renderer>(true) : null;
-                if (brakeDiscRenderers[i] != null)
-                {
-                    foreach (Material m in brakeDiscRenderers[i].sharedMaterials)
-                        if (m != null) m.EnableKeyword("_EMISSION");
-                }
+                discGlowInitialized[i] = false;
                 caliperTransforms[i] = FindChild(root, caliperNames[i]);
             }
 
@@ -164,6 +159,21 @@ namespace Aether.Sim
                     glowColor = Color.Lerp(cherry, molten, norm * norm) * (norm * maxEmissionIntensity);
                 }
 
+                if (discGlowInitialized[i] &&
+                    Mathf.Abs(glowColor.r - lastDiscGlow[i].r) < 0.01f &&
+                    Mathf.Abs(glowColor.g - lastDiscGlow[i].g) < 0.01f &&
+                    Mathf.Abs(glowColor.b - lastDiscGlow[i].b) < 0.01f)
+                    continue;
+
+                discGlowInitialized[i] = true;
+                lastDiscGlow[i] = glowColor;
+
+                if (glowColor == Color.black)
+                {
+                    rend.SetPropertyBlock(null);
+                    continue;
+                }
+
                 rend.GetPropertyBlock(propBlock);
                 propBlock.SetColor(EmissionColorId, glowColor);
                 rend.SetPropertyBlock(propBlock);
@@ -233,8 +243,18 @@ namespace Aether.Sim
             float freqHz = (isWet || snap.IsSuperClipping) ? 8.0f : 4.0f;
             bool ledOn = shouldBlink && (((int)(Time.time * freqHz) & 1) == 0);
 
+            if (rainLightInitialized && ledOn == lastRainLedOn) return;
+            rainLightInitialized = true;
+            lastRainLedOn = ledOn;
+
+            if (!ledOn)
+            {
+                rainLightRenderer.SetPropertyBlock(null);
+                return;
+            }
+
             rainLightRenderer.GetPropertyBlock(propBlock);
-            propBlock.SetColor(EmissionColorId, ledOn ? rainLightLedColor * rainLightIntensity : Color.black);
+            propBlock.SetColor(EmissionColorId, rainLightLedColor * rainLightIntensity);
             rainLightRenderer.SetPropertyBlock(propBlock);
         }
 

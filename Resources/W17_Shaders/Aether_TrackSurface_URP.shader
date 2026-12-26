@@ -30,7 +30,8 @@ Shader "Aether/TrackSurface_URP"
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
-            #pragma multi_compile _ _SHADOWS_SOFT
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
+            #pragma shader_feature_local_fragment _ALPHATEST_ON
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
 
@@ -159,8 +160,10 @@ Shader "Aether/TrackSurface_URP"
 
                 int idx = max(0, (int)round(IN.sliceMeta.x));
                 half4 albedoSample = SAMPLE_TEXTURE2D_ARRAY(_AlbedoArray, sampler_AlbedoArray, IN.uv, idx);
+                #ifdef _ALPHATEST_ON
                 if (_AlphaClip > 0.5)
                     clip(albedoSample.a - (half)_Cutoff);
+                #endif
 
                 half3 baseCol = albedoSample.rgb * (half3)_BaseColor.rgb;
                 half smoothness = saturate(max((half)IN.sliceMeta.y, (half)_Smoothness));
@@ -195,8 +198,8 @@ Shader "Aether/TrackSurface_URP"
                 half puddleMask = 0.0h;
                 half microAO = 1.0h;
                 half groove = 0.0h;
-                half camDist = length((half3)(_WorldSpaceCameraPos - IN.positionWS));
-                half detailFade = smoothstep(95.0h, 10.0h, camDist);
+                float camDist = length(_WorldSpaceCameraPos - IN.positionWS);
+                half detailFade = (half)(1.0 - smoothstep(10.0, 95.0, camDist));
 
                 if (isAsphalt > 0.5h)
                 {
@@ -277,9 +280,9 @@ Shader "Aether/TrackSurface_URP"
                 if (isAsphalt > 0.5h && puddleMask < 0.35h)
                 {
                     half ndvDry = saturate(dot(finalNormalWS, viewDirWS));
-                    half dryFres = pow(1.0h - ndvDry, 4.2h) * (0.22h + groove * 0.85h) * (1.0h - wet * 0.65h);
+                    half dryFres = pow(max(1.0h - ndvDry, 1e-5h), 4.2h) * (0.22h + groove * 0.85h) * (1.0h - wet * 0.65h);
                     half3 reflDirDry = reflect(-viewDirWS, finalNormalWS);
-                    half sunSheen = pow(saturate(dot(reflDirDry, (half3)cachedMainLight.direction)), 14.0h) * cachedMainLight.shadowAttenuation;
+                    half sunSheen = pow(max(saturate(dot(reflDirDry, (half3)cachedMainLight.direction)), 1e-5h), 14.0h) * cachedMainLight.shadowAttenuation;
                     half3 skySheenCol = half3(0.42h, 0.52h, 0.68h) * (1.0h - rain * 0.45h);
                     col.rgb += (skySheenCol * 0.35h + (half3)cachedMainLight.color * sunSheen * 0.48h) * dryFres;
                 }
@@ -287,10 +290,10 @@ Shader "Aether/TrackSurface_URP"
                 // Subtle sun-raking micro-aggregate asphalt quartz glint (reuse cachedMainLight, zero duplicate GetMainLight!)
                 if (enableQuartz > 0.5h && isAsphalt > 0.5h && puddleMask < 0.35h)
                 {
-                    half3 halfVec = normalize((half3)cachedMainLight.direction + viewDirWS);
+                    half3 halfVec = normalize((half3)cachedMainLight.direction + viewDirWS + 1e-5h);
                     half ndh = saturate(dot(finalNormalWS, halfVec));
                     half grain = AetherHashNoise(IN.positionWS.xz * 24.0);
-                    half glint = smoothstep(0.82h, 0.99h, grain) * pow(ndh, 24.0h) * (1.0h - puddleMask * 2.5h) * (1.0h - rain * 0.70h) * detailFade;
+                    half glint = smoothstep(0.82h, 0.99h, grain) * pow(max(ndh, 1e-5h), 24.0h) * (1.0h - puddleMask * 2.5h) * (1.0h - rain * 0.70h) * detailFade;
                     col.rgb += (half3)cachedMainLight.color * glint * 0.58h;
                 }
 
@@ -298,7 +301,7 @@ Shader "Aether/TrackSurface_URP"
                 if (enablePuddleMirror > 0.5h && isAsphalt > 0.5h && (puddleMask > 0.03h || wet > 0.15h))
                 {
                     half ndv = saturate(dot(finalNormalWS, viewDirWS));
-                    half fresnel = 0.08h + 0.92h * pow(1.0h - ndv, 3.2h);
+                    half fresnel = 0.08h + 0.92h * pow(max(1.0h - ndv, 1e-5h), 3.2h);
                     half3 reflDir = reflect(-viewDirWS, finalNormalWS);
                     half reflRough = lerp(0.32h, 0.03h, puddleMask);
                     half3 probeRefl = GlossyEnvironmentReflection(reflDir, IN.positionWS, reflRough, 1.0h);
@@ -306,8 +309,9 @@ Shader "Aether/TrackSurface_URP"
                     // Analytical storm/daylight sky horizon fallback guarantees crisp mirror sheen even on zero-probe mobile tiers
                     half3 skyZen = lerp(half3(0.11h, 0.28h, 0.64h), half3(0.14h, 0.18h, 0.24h), rain);
                     half3 skyHor = lerp(half3(0.68h, 0.79h, 0.92h), half3(0.50h, 0.56h, 0.64h), rain);
-                    half3 anaSky = lerp(skyHor, skyZen, pow(saturate(reflDir.y), 0.7h));
-                    half sunGlow = pow(saturate(dot(reflDir, (half3)cachedMainLight.direction)), lerp(24.0h, 96.0h, puddleMask));
+                    half3 anaSky = lerp(skyHor, skyZen, pow(max(saturate(reflDir.y), 1e-5h), 0.7h));
+                    float sunDotF = max(saturate(dot((float3)reflDir, cachedMainLight.direction)), 1e-5);
+                    half sunGlow = (half)pow(sunDotF, lerp(24.0, 96.0, (float)puddleMask));
                     anaSky += (half3)cachedMainLight.color * sunGlow * lerp(0.55h, 0.95h, puddleMask) * (1.0h - rain * 0.45h);
 
                     half3 reflCol = lerp(probeRefl, anaSky, 0.42h);
@@ -331,16 +335,16 @@ Shader "Aether/TrackSurface_URP"
             Cull Back
 
             HLSLPROGRAM
-            #pragma target 3.0
+            #pragma target 3.5
             #pragma vertex ShadowVert
             #pragma fragment ShadowFrag
+            #pragma shader_feature_local_fragment _ALPHATEST_ON
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
 
             TEXTURE2D_ARRAY(_AlbedoArray);
             SAMPLER(sampler_AlbedoArray);
-            float _W17TrackWetness;
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseColor;
@@ -366,7 +370,7 @@ Shader "Aether/TrackSurface_URP"
             {
                 float4 positionCS : SV_POSITION;
                 float2 uv         : TEXCOORD0;
-                float  sliceIdx   : TEXCOORD1;
+                nointerpolation float sliceIdx : TEXCOORD1;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -379,19 +383,27 @@ Shader "Aether/TrackSurface_URP"
                 OUT.sliceIdx = IN.uv1.x;
                 float3 posWS = TransformObjectToWorld(IN.positionOS.xyz);
                 float3 nrmWS = TransformObjectToWorldNormal(IN.normalOS);
-                OUT.positionCS = TransformWorldToHClip(ApplyShadowBias(posWS, nrmWS, _LightDirection));
+                float4 positionCS = TransformWorldToHClip(ApplyShadowBias(posWS, nrmWS, _LightDirection));
+                #if UNITY_REVERSED_Z
+                    positionCS.z = min(positionCS.z, positionCS.w * UNITY_NEAR_CLIP_VALUE);
+                #else
+                    positionCS.z = max(positionCS.z, positionCS.w * UNITY_NEAR_CLIP_VALUE);
+                #endif
+                OUT.positionCS = positionCS;
                 return OUT;
             }
 
             half4 ShadowFrag(Varyings IN) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(IN);
+                #ifdef _ALPHATEST_ON
                 if (_AlphaClip > 0.5)
                 {
                     int idx = max(0, (int)round(IN.sliceIdx));
                     half a = SAMPLE_TEXTURE2D_ARRAY(_AlbedoArray, sampler_AlbedoArray, IN.uv, idx).a;
                     clip(a - (half)_Cutoff);
                 }
+                #endif
                 return 0;
             }
             ENDHLSL
@@ -412,10 +424,12 @@ Shader "Aether/TrackSurface_URP"
             ZWrite On
 
             HLSLPROGRAM
-            #pragma target 3.0
+            #pragma target 3.5
             #pragma vertex vertMob
             #pragma fragment fragMob
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
+            #pragma shader_feature_local_fragment _ALPHATEST_ON
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
 
@@ -441,6 +455,7 @@ Shader "Aether/TrackSurface_URP"
                 float3 normalOS   : NORMAL;
                 float2 uv0        : TEXCOORD0;
                 float2 uv1        : TEXCOORD1;
+                float2 uv2        : TEXCOORD2; // x = isAsphalt
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -448,7 +463,7 @@ Shader "Aether/TrackSurface_URP"
             {
                 float4 positionCS : SV_POSITION;
                 float2 uv         : TEXCOORD0;
-                float  sliceIdx   : TEXCOORD1;
+                nointerpolation float2 sliceMeta : TEXCOORD1; // x = slice, y = isAsphalt
                 float3 positionWS : TEXCOORD2;
                 float3 normalWS   : TEXCOORD3;
                 float  fogFactor  : TEXCOORD4;
@@ -465,7 +480,7 @@ Shader "Aether/TrackSurface_URP"
                 OUT.positionWS = pi.positionWS;
                 OUT.normalWS = TransformObjectToWorldNormal(IN.normalOS);
                 OUT.uv = IN.uv0;
-                OUT.sliceIdx = IN.uv1.x;
+                OUT.sliceMeta = float2(IN.uv1.x, IN.uv2.x);
                 OUT.fogFactor = ComputeFogFactor(pi.positionCS.z);
                 return OUT;
             }
@@ -473,20 +488,24 @@ Shader "Aether/TrackSurface_URP"
             half4 fragMob(Varyings IN) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(IN);
-                int idx = max(0, (int)round(IN.sliceIdx));
+                int idx = max(0, (int)round(IN.sliceMeta.x));
                 half4 albedoSample = SAMPLE_TEXTURE2D_ARRAY(_AlbedoArray, sampler_AlbedoArray, IN.uv, idx);
+                #ifdef _ALPHATEST_ON
                 if (_AlphaClip > 0.5)
                     clip(albedoSample.a - (half)_Cutoff);
+                #endif
                 half3 albedo = albedoSample.rgb * (half3)_BaseColor.rgb;
-                half wet = saturate((half)_W17TrackWetness);
-                albedo *= lerp(1.0h, 0.62h, wet);
                 half3 nWS = normalize((half3)IN.normalWS);
+                half isAsphalt = (half)IN.sliceMeta.y * saturate(nWS.y);
+                half wet = saturate((half)_W17TrackWetness) * isAsphalt;
+                albedo *= lerp(1.0h, 0.62h, wet);
                 Light mainLight = GetMainLight(TransformWorldToShadowCoord(IN.positionWS));
                 half ndotl = saturate(dot(nWS, (half3)mainLight.direction));
                 half3 viewDir = (half3)GetWorldSpaceNormalizeViewDir(IN.positionWS);
-                half3 halfVec = normalize((half3)mainLight.direction + viewDir);
-                half drySheen = pow(saturate(dot(nWS, halfVec)), 14.0h) * (1.0h - wet) * 0.14h * mainLight.shadowAttenuation;
-                half wetSpec = pow(saturate(dot(nWS, halfVec)), 36.0h) * wet * 0.45h;
+                half3 halfVec = normalize((half3)mainLight.direction + viewDir + 1e-5h);
+                half ndh = max(saturate(dot(nWS, halfVec)), 1e-5h);
+                half drySheen = pow(ndh, 14.0h) * (1.0h - wet) * isAsphalt * 0.14h * mainLight.shadowAttenuation;
+                half wetSpec = pow(ndh, 36.0h) * wet * 0.45h;
                 half3 col = albedo * (SampleSH(nWS) + (half3)mainLight.color * (ndotl * mainLight.shadowAttenuation)) + (half3)mainLight.color * (wetSpec + drySheen);
                 return half4(MixFog(col, IN.fogFactor), 1.0h);
             }
