@@ -32,6 +32,7 @@ Shader "Aether/TrackSurface_URP"
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #pragma shader_feature_local_fragment _ALPHATEST_ON
+            #pragma shader_feature_local_fragment _DETAIL_NORMALMAP
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
 
@@ -185,12 +186,14 @@ Shader "Aether/TrackSurface_URP"
                     nTS = UnpackNormal(SAMPLE_TEXTURE2D_ARRAY(_NormalArray, sampler_NormalArray, IN.uv, idx));
                 }
 
-                if (isAsphalt > 0.25h && _DetailScale > 0.01)
+                #ifdef _DETAIL_NORMALMAP
+                if (isAsphalt > 0.5h && _DetailScale > 0.01)
                 {
                     float2 detailUv = IN.positionWS.xz * (_DetailTiling * 0.12);
                     half3 dN = UnpackNormalScale(SAMPLE_TEXTURE2D(_DetailNormalMap, sampler_DetailNormalMap, detailUv), (half)_DetailScale);
                     nTS = normalize(half3(nTS.xy + dN.xy, nTS.z * dN.z));
                 }
+                #endif
 
                 half ctrl = _AetherControlActive > 0.5 ? 1.0h : 0.0h;
                 half enableQuartz = lerp(1.0h, (half)_AetherFeatureMaskA.z, ctrl);
@@ -265,10 +268,12 @@ Shader "Aether/TrackSurface_URP"
                 half3 viewDirWS = (half3)GetWorldSpaceNormalizeViewDir(IN.positionWS);
 
                 InputData inputData = (InputData)0;
+                inputData.positionCS = IN.positionCS;
                 inputData.positionWS = IN.positionWS;
                 inputData.normalWS = finalNormalWS;
                 inputData.viewDirectionWS = viewDirWS;
                 inputData.shadowCoord = TransformWorldToShadowCoord(IN.positionWS);
+                inputData.shadowMask = half4(1.0h, 1.0h, 1.0h, 1.0h);
                 inputData.fogCoord = IN.fogFactor;
                 inputData.bakedGI = SampleSH(finalNormalWS);
                 inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(IN.positionCS);
@@ -295,36 +300,38 @@ Shader "Aether/TrackSurface_URP"
                     col.rgb += (skySheenCol * 0.35h + (half3)cachedMainLight.color * sunSheen * 0.48h) * dryFres;
                 }
 
-                // Subtle sun-raking micro-aggregate asphalt quartz glint (reuse cachedMainLight, zero duplicate GetMainLight!)
+                // Subtle sun-raking micro-aggregate asphalt quartz glint (reuse cachedMainLight & shadowAttenuation)
                 if (enableQuartz > 0.5h && isAsphalt > 0.5h && puddleMask < 0.35h)
                 {
                     half3 halfVec = normalize((half3)cachedMainLight.direction + viewDirWS + 1e-5h);
                     half ndh = saturate(dot(finalNormalWS, halfVec));
                     half grain = AetherHashNoise(IN.positionWS.xz * 24.0);
-                    half glint = smoothstep(0.82h, 0.99h, grain) * pow(max(ndh, 1e-5h), 24.0h) * (1.0h - puddleMask * 2.5h) * (1.0h - rain * 0.70h) * detailFade;
+                    half glint = smoothstep(0.82h, 0.99h, grain) * pow(max(ndh, 1e-5h), 24.0h) * (1.0h - puddleMask * 2.5h) * (1.0h - rain * 0.70h) * detailFade * cachedMainLight.shadowAttenuation;
                     col.rgb += (half3)cachedMainLight.color * glint * 0.58h;
                 }
 
-                // Schlick Fresnel sky/horizon mirror reflection on damp tarmac & standing puddles (with storm-sky fallback)
+                // Schlick Fresnel sky/horizon mirror reflection on damp tarmac & standing puddles (Forward+ probe UV + storm-sky fallback)
                 if (enablePuddleMirror > 0.5h && isAsphalt > 0.5h && (puddleMask > 0.03h || wet > 0.15h))
                 {
                     half ndv = saturate(dot(finalNormalWS, viewDirWS));
                     half fresnel = 0.08h + 0.92h * pow(max(1.0h - ndv, 1e-5h), 3.2h);
                     half3 reflDir = reflect(-viewDirWS, finalNormalWS);
                     half reflRough = lerp(0.32h, 0.03h, puddleMask);
-                    half3 probeRefl = GlossyEnvironmentReflection(reflDir, IN.positionWS, reflRough, 1.0h);
+                    half3 probeRefl = shaderTier < 0.5h
+                        ? half3(0.0h, 0.0h, 0.0h)
+                        : GlossyEnvironmentReflection(reflDir, IN.positionWS, reflRough, 1.0h, inputData.normalizedScreenSpaceUV);
 
                     // Analytical storm/daylight sky horizon fallback guarantees crisp mirror sheen even on zero-probe mobile tiers
                     half3 skyZen = lerp(half3(0.11h, 0.28h, 0.64h), half3(0.14h, 0.18h, 0.24h), rain);
                     half3 skyHor = lerp(half3(0.68h, 0.79h, 0.92h), half3(0.50h, 0.56h, 0.64h), rain);
                     half3 anaSky = lerp(skyHor, skyZen, pow(max(saturate(reflDir.y), 1e-5h), 0.7h));
                     float sunDotF = max(saturate(dot((float3)reflDir, cachedMainLight.direction)), 1e-5);
-                    half sunGlow = (half)pow(sunDotF, lerp(24.0, 96.0, (float)puddleMask));
+                    half sunGlow = (half)pow(sunDotF, lerp(24.0, 96.0, (float)puddleMask)) * cachedMainLight.shadowAttenuation;
                     anaSky += (half3)cachedMainLight.color * sunGlow * lerp(0.55h, 0.95h, puddleMask) * (1.0h - rain * 0.45h);
 
-                    half3 reflCol = lerp(probeRefl, anaSky, 0.42h);
+                    half3 reflCol = shaderTier < 0.5h ? anaSky : lerp(probeRefl, anaSky, 0.42h);
                     half reflAmt = saturate(fresnel * max(puddleMask * 0.88h, wet * 0.28h) * puddleBoost);
-                    col.rgb = lerp(col.rgb, reflCol, reflAmt);
+                    col.rgb = lerp(col.rgb, reflCol, reflAmt * (0.45h + 0.55h * cachedMainLight.shadowAttenuation));
                 }
 
                 col.rgb = MixFog(col.rgb, inputData.fogCoord);

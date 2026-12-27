@@ -189,7 +189,10 @@ namespace Aether.EditorTools
             bool isGt3 = lower.Contains("gt3") || lower.Contains("porsche") || lower.Contains("992") ||
                          lower.Contains("ferrari_296") || lower.Contains("296") || lower.Contains("huracan") ||
                          lower.Contains("720s") || lower.Contains("amg_gt") || lower.Contains("m4_gt") ||
-                         lower.Contains("aston") || lower.Contains("mustang_gt") || lower.Contains("lexus");
+                         lower.Contains("bmw_m4") || lower.Contains("corvette") || lower.Contains("bentley") ||
+                         lower.Contains("nsx") || lower.Contains("r8_lms") || lower.Contains("audi_r8") ||
+                         lower.Contains("viper") || lower.Contains("aston") || lower.Contains("mustang_gt") ||
+                         lower.Contains("lexus");
 
             string carClass = isGt3 ? "FIA GT3" : "FORMULA 2026";
             string powerSpec = isGt3

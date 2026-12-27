@@ -239,9 +239,9 @@ namespace Aether.Driving
             if (changed)
             {
                 ApplyAtmosphereAndTrackVisuals(currentWetnessVisual, currentRainVisual);
-                // Refresh skybox ambient/reflection GI once per transition completion (or big weather jump)
+                // Refresh skybox ambient/reflection GI once per transition completion (avoids 3x mid-transition hitches)
                 bool finished = Mathf.Approximately(currentWetnessVisual, targetWet) && Mathf.Approximately(currentRainVisual, targetRain);
-                if (finished || Mathf.Abs(currentWetnessVisual - lastGiRefreshWet) > 0.35f)
+                if (finished && !Mathf.Approximately(currentWetnessVisual, lastGiRefreshWet))
                 {
                     lastGiRefreshWet = currentWetnessVisual;
                     DynamicGI.UpdateEnvironment();
@@ -849,7 +849,7 @@ namespace Aether.Driving
             // Keep rain volume 15..35m ahead of camera so NO raindrop ever clips right in front of the lens!
             fallingRainEmitter.transform.position = camPos + fwd * Mathf.Lerp(15f, 26f, Mathf.Clamp01(speedMps / 75f)) + Vector3.up * 7.5f;
 
-            float maxRate = Application.isMobilePlatform ? 480f : 960f;
+            float maxRate = Application.isMobilePlatform ? 240f : 600f;
             em.rateOverTime = maxRate * currentRainVisual;
 
             var vel = fallingRainEmitter.velocityOverLifetime;
@@ -977,7 +977,7 @@ namespace Aether.Driving
                 }
             }
             tex.SetPixels32(px);
-            tex.Apply(false, false);
+            tex.Apply(false, true);
             return tex;
         }
 
@@ -999,7 +999,7 @@ namespace Aether.Driving
                 }
             }
             tex.SetPixels32(px);
-            tex.Apply(false, false);
+            tex.Apply(false, true);
             return tex;
         }
 
@@ -1044,7 +1044,7 @@ namespace Aether.Driving
                 }
             }
             tex.SetPixels32(px);
-            tex.Apply(false, false);
+            tex.Apply(false, true);
             return tex;
         }
     }

@@ -189,5 +189,5 @@ Shader "Aether/BroadcastSky_URP"
             ENDHLSL
         }
     }
-    Fallback "Skybox/Procedural"
+    FallBack Off
 }

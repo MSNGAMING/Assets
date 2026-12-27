@@ -21,6 +21,11 @@ namespace Aether.Sim
         private float smoothedDt = 0.0167f;
         private GUIStyle badgeStyle;
 
+        private void Awake()
+        {
+            useGUILayout = false;
+        }
+
         private void Update()
         {
 #if UNITY_EDITOR || DEVELOPMENT_BUILD

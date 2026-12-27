@@ -217,7 +217,7 @@ namespace Aether.Hud
                 UpdateArcTexture(ringFillTexture, ringStep / 100f, ringFillPixels, ringPixelAngles, ringPixelMask);
             }
 
-            UpdateLapDisplay(Time.time);
+            UpdateLapDisplay(Time.unscaledTime);
         }
 
         private void OnGUI()
@@ -427,7 +427,7 @@ namespace Aether.Hud
             GUI.color = Color.white;
             GUI.DrawTexture(new Rect(76f, 95f, 10f, 10f), circleTexture);
 
-            float now = Time.time;
+            float now = Time.unscaledTime;
             bool showingLast = hasDisplayedLastLap && now < lastLapUntil;
             float transition = hasDisplayedLastLap && lapCrossfadeStarted > 0f
                 ? Mathf.Clamp01((now - lapCrossfadeStarted) / LapCrossfadeSeconds)

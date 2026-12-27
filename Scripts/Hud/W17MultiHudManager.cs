@@ -206,10 +206,6 @@ namespace Aether.Hud
                 Debug.LogError("[W17MultiHudManager] Shader 'Aether/UI/Texture2DArrayHUD' not found!");
             }
 
-            f1RegularFont = Resources.Load<Font>("W17_Huds/Formula1-Regular");
-            if (f1RegularFont == null)
-                f1RegularFont = CmrtHudTheme.ArchivoBoldFont;
-
             BuildOverlayCanvas();
             if (canvasGo != null && canvasGo.GetComponent<AetherHudLayoutPersister>() == null)
                 canvasGo.AddComponent<AetherHudLayoutPersister>();
@@ -219,6 +215,11 @@ namespace Aether.Hud
         private void OnDestroy()
         {
             UnloadCurrentArray();
+            if (f16DigitsAtlas != null)
+            {
+                Resources.UnloadAsset(f16DigitsAtlas);
+                f16DigitsAtlas = null;
+            }
             if (sharedArrayMat != null) Destroy(sharedArrayMat);
             if (canvasGo != null) Destroy(canvasGo);
         }
@@ -357,6 +358,12 @@ namespace Aether.Hud
 
         private void UnloadCurrentArray()
         {
+            if (root2004 != null) root2004.SetActive(false);
+            if (root2010 != null) root2010.SetActive(false);
+            if (root2016 != null) root2016.SetActive(false);
+            if (root2019 != null) root2019.SetActive(false);
+            if (root2022 != null) root2022.SetActive(false);
+
             if (sharedArrayMat != null)
                 sharedArrayMat.SetTexture(PropMainTexArray, null);
 
@@ -598,6 +605,8 @@ namespace Aether.Hud
             l16Drs.SetSlice(drsOn ? 5 : 4);
 
             // Digital Speed (white <= 200, color > 200)
+            float atlasW = (f16DigitsAtlas != null && f16DigitsAtlas.width > 0) ? f16DigitsAtlas.width : 384f;
+            float atlasH = (f16DigitsAtlas != null && f16DigitsAtlas.height > 0) ? f16DigitsAtlas.height : 256f;
             if (kphInt != last16Kph)
             {
                 last16Kph = kphInt;
@@ -605,9 +614,9 @@ namespace Aether.Hud
                 int d0 = (kphInt / 100) % 10;
                 int d1 = (kphInt / 10) % 10;
                 int d2 = kphInt % 10;
-                f16SpeedDigits[0].uvRect = PixelRectToUv(d0 * 27f, spdRowY, 27f, 40f, 384f, 256f);
-                f16SpeedDigits[1].uvRect = PixelRectToUv(d1 * 27f, spdRowY, 27f, 40f, 384f, 256f);
-                f16SpeedDigits[2].uvRect = PixelRectToUv(d2 * 27f, spdRowY, 27f, 40f, 384f, 256f);
+                f16SpeedDigits[0].uvRect = PixelRectToUv(d0 * 27f, spdRowY, 27f, 40f, atlasW, atlasH);
+                f16SpeedDigits[1].uvRect = PixelRectToUv(d1 * 27f, spdRowY, 27f, 40f, atlasW, atlasH);
+                f16SpeedDigits[2].uvRect = PixelRectToUv(d2 * 27f, spdRowY, 27f, 40f, atlasW, atlasH);
             }
 
             // Digital RPM (5 digits)
@@ -619,11 +628,11 @@ namespace Aether.Hud
                 int r2 = (rpmInt / 100) % 10;
                 int r3 = (rpmInt / 10) % 10;
                 int r4 = rpmInt % 10;
-                f16RpmDigits[0].uvRect = PixelRectToUv(r0 * 12f, 224f, 12f, 22f, 384f, 256f);
-                f16RpmDigits[1].uvRect = PixelRectToUv(r1 * 12f, 224f, 12f, 22f, 384f, 256f);
-                f16RpmDigits[2].uvRect = PixelRectToUv(r2 * 12f, 224f, 12f, 22f, 384f, 256f);
-                f16RpmDigits[3].uvRect = PixelRectToUv(r3 * 12f, 224f, 12f, 22f, 384f, 256f);
-                f16RpmDigits[4].uvRect = PixelRectToUv(r4 * 12f, 224f, 12f, 22f, 384f, 256f);
+                f16RpmDigits[0].uvRect = PixelRectToUv(r0 * 12f, 224f, 12f, 22f, atlasW, atlasH);
+                f16RpmDigits[1].uvRect = PixelRectToUv(r1 * 12f, 224f, 12f, 22f, atlasW, atlasH);
+                f16RpmDigits[2].uvRect = PixelRectToUv(r2 * 12f, 224f, 12f, 22f, atlasW, atlasH);
+                f16RpmDigits[3].uvRect = PixelRectToUv(r3 * 12f, 224f, 12f, 22f, atlasW, atlasH);
+                f16RpmDigits[4].uvRect = PixelRectToUv(r4 * 12f, 224f, 12f, 22f, atlasW, atlasH);
             }
 
             // Gear strip with Neutral-skip & smooth slide (exact app15.py behavior)
@@ -675,7 +684,7 @@ namespace Aether.Hud
                     if (f16LastGearRow[i] != row)
                     {
                         f16LastGearRow[i] = row;
-                        img.uvRect = PixelRectToUv(i * 38f, row * 48f, 38f, 48f, 384f, 256f);
+                        img.uvRect = PixelRectToUv(i * 38f, row * 48f, 38f, 48f, atlasW, atlasH);
                     }
                 }
             }
@@ -741,6 +750,13 @@ namespace Aether.Hud
         private void EnsureF1_2019_21Built()
         {
             if (root2019 != null) return;
+
+            if (f1RegularFont == null)
+            {
+                f1RegularFont = Resources.Load<Font>("W17_Huds/Formula1-Regular");
+                if (f1RegularFont == null)
+                    f1RegularFont = CmrtHudTheme.ArchivoBoldFont;
+            }
 
             root2019 = new GameObject("HUD_F1_2019_21", typeof(RectTransform));
             root2019.transform.SetParent(HudParentTransform, false);
@@ -816,7 +832,9 @@ namespace Aether.Hud
 
             bool drsOn = vehiclePhysics.AeroMode == ActiveAeroMode.XModeLowDrag;
             l19Drs.SetLayerVisible(drsOn);
-            l19DrsText.color = drsOn ? new Color(0.20f, 1.0f, 0.42f, 1f) : new Color(0.45f, 0.45f, 0.45f, 0.75f);
+            Color drsTargetCol = drsOn ? new Color(0.20f, 1.0f, 0.42f, 1f) : new Color(0.45f, 0.45f, 0.45f, 0.75f);
+            if (l19DrsText.color != drsTargetCol)
+                l19DrsText.color = drsTargetCol;
 
             int spdInt = Mathf.Clamp(Mathf.RoundToInt(kph), 0, 400);
             if (spdInt != last19Speed)

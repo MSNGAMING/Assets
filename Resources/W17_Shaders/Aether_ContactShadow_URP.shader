@@ -20,13 +20,14 @@ Shader "Aether/ContactShadow_URP"
             Tags { "LightMode"="UniversalForward" }
             Blend SrcAlpha OneMinusSrcAlpha
             ZWrite Off
-            Cull Off
+            Cull Back
             Offset -1, -1
 
             HLSLPROGRAM
             #pragma target 3.0
             #pragma vertex vert
             #pragma fragment frag
+            #pragma multi_compile_fog
             #pragma multi_compile_instancing
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
@@ -54,6 +55,7 @@ Shader "Aether/ContactShadow_URP"
             {
                 float4 positionCS : SV_POSITION;
                 float2 uv         : TEXCOORD0;
+                float  fogFactor  : TEXCOORD1;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -65,6 +67,7 @@ Shader "Aether/ContactShadow_URP"
                 VertexPositionInputs pi = GetVertexPositionInputs(IN.positionOS.xyz);
                 OUT.positionCS = pi.positionCS;
                 OUT.uv = IN.uv;
+                OUT.fogFactor = ComputeFogFactor(pi.positionCS.z);
                 return OUT;
             }
 
@@ -90,8 +93,9 @@ Shader "Aether/ContactShadow_URP"
                 half globalOp = _AetherControlActive > 0.5 ? saturate((half)_AetherContactShadowOpacity) : 1.0h;
                 // Slightly softer ambient shadow on wet reflective tracks
                 half wetDamp = lerp(1.0h, 0.84h, saturate((half)_W17TrackWetness));
+                half fogFade = saturate((half)ComputeFogIntensity(IN.fogFactor));
 
-                half alpha = saturate(mask * (half)_Opacity * globalOp * wetDamp);
+                half alpha = saturate(mask * (half)_Opacity * globalOp * wetDamp * fogFade);
                 return half4((half3)_ShadowColor.rgb, alpha);
             }
             ENDHLSL

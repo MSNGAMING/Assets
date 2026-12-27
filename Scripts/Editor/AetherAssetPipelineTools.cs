@@ -469,7 +469,7 @@ namespace Aether.EditorTools
             }
 
             EditorUtility.SetDirty(mat);
-            return created || true;
+            return created;
         }
 
         private static bool ShouldUseAlphaClip(AetherMaterialManifestEntry entry)

@@ -711,7 +711,10 @@ namespace Aether.EditorTools
             var outTans = hasTans ? new List<Vector4>(srcVerts.Length) : null;
             var outUv0 = new List<Vector2>(srcVerts.Length);
             var outUv2 = new List<Vector2>(srcVerts.Length);
-            var outTris = new List<int>(src.triangles.Length);
+            int totalIdxCap = 0;
+            for (int sc = 0; sc < src.subMeshCount; sc++)
+                totalIdxCap += (int)src.GetIndexCount(sc);
+            var outTris = new List<int>(totalIdxCap);
 
             for (int s = 0; s < subCount; s++)
             {

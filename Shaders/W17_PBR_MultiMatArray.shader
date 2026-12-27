@@ -258,7 +258,7 @@ Shader "W17/PBR_MultiMatArray"
                 // Ambient SH + reflection probe / analytical storm-sky Fresnel reflection fallback
                 half3 ambient = SampleSH(N) * albedo.rgb * microAO * (1.0h - metallic * 0.5h);
                 half3 reflDir = reflect(-V, N);
-                half3 probeRefl = GlossyEnvironmentReflection(reflDir, IN.positionWS, perceptualRough, 1.0h);
+                half3 probeRefl = GlossyEnvironmentReflection(reflDir, IN.positionWS, perceptualRough, 1.0h, GetNormalizedScreenSpaceUV(IN.positionCS));
                 half3 skyZen = lerp(half3(0.11h, 0.28h, 0.64h), half3(0.14h, 0.18h, 0.24h), rain);
                 half3 skyHor = lerp(half3(0.68h, 0.79h, 0.92h), half3(0.50h, 0.56h, 0.64h), rain);
                 half3 anaSky = lerp(skyHor, skyZen, pow(max(saturate(reflDir.y), 1e-5h), 0.7h));
@@ -270,13 +270,14 @@ Shader "W17/PBR_MultiMatArray"
                     half dryFres = pow(max(1.0h - NdotV, 1e-5h), 4.2h) * 0.24h * (1.0h - wet * 0.65h);
                     half sunSheen = pow(max(saturate(dot(reflDir, L)), 1e-5h), 14.0h) * mainLight.shadowAttenuation;
                     half grainHash = W17ValueNoise2D(IN.positionWS.xz * 24.0);
-                    half glint = smoothstep(0.83h, 0.99h, grainHash) * pow(max((half)NdotH, 1e-5h), 24.0h) * (1.0h - rain * 0.70h) * detailFade;
+                    half glint = smoothstep(0.83h, 0.99h, grainHash) * pow(max((half)NdotH, 1e-5h), 24.0h) * (1.0h - rain * 0.70h) * detailFade * mainLight.shadowAttenuation;
                     finalRgb += (half3(0.42h, 0.52h, 0.68h) * 0.30h + mainLight.color * sunSheen * 0.45h) * dryFres + mainLight.color * glint * 0.50h;
                 }
                 if (puddle > 0.04h)
                 {
                     half pudFres = (0.08h + 0.92h * pow(max(1.0h - NdotV, 1e-5h), 3.2h)) * puddle * 0.82h;
-                    finalRgb = lerp(finalRgb, lerp(probeRefl, anaSky, 0.42h), saturate(pudFres));
+                    half3 pudCol = lerp(probeRefl, anaSky, 0.42h);
+                    finalRgb = lerp(finalRgb, pudCol, saturate(pudFres) * (0.45h + 0.55h * mainLight.shadowAttenuation));
                 }
                 finalRgb = MixFog(finalRgb, IN.fogFactor);
                 return half4(finalRgb, 1.0h);

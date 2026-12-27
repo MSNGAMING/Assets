@@ -172,7 +172,9 @@ namespace Aether.EditorTools
                     Vector2 offset = m != null && m.HasProperty("_BaseMap") ? m.GetTextureOffset("_BaseMap") : Vector2.zero;
 
                     string mn = m != null ? m.name.ToLowerInvariant() : "";
-                    bool isAsphalt = (mn.Contains("asphalt") || mn.Contains("road") || mn.Contains("tarmac")) && !mn.Contains("friction_asphalt") && !mn.Contains("grass");
+                    bool isAsphalt = (mn.Contains("asphalt") || mn.Contains("road") || mn.Contains("tarmac")) &&
+                                     !mn.Contains("friction_asphalt") && !mn.Contains("grass") &&
+                                     !mn.Contains("barrier") && !mn.Contains("wall") && !mn.Contains("gravel");
                     bool isKerb = mn.Contains("kerb") || mn.Contains("curb");
 
                     sliceColors[i] = new Vector4(col.r, col.g, col.b, col.a);
@@ -198,20 +200,25 @@ namespace Aether.EditorTools
                 UnityEngine.Object.DestroyImmediate(flatNormal);
             }
 
-            CreateOrReplaceAsset(albedoArr, albedoPath);
-            CreateOrReplaceAsset(normalArr, normalPath);
-
-            // Collapse all submeshes into 1 single submesh with tiling baked into uv0,
-            // (slice, smoothness) in uv1, and (isAsphalt, hasNormal) in uv2 (100% serialized, zero SetVectorArray!)
+            // Collapse all submeshes first and verify geometry before creating/saving array assets
             Mesh collapsed = CollapseMeshWithSliceMetadata(srcMesh, sliceCount, sliceST, slicePbr, sliceFlags);
-            if (collapsed.vertexCount == 0 || collapsed.triangles.Length < 3)
+            if (collapsed.vertexCount == 0 || collapsed.GetIndexCount(0) < 3)
             {
                 UnityEngine.Object.DestroyImmediate(collapsed);
+                UnityEngine.Object.DestroyImmediate(albedoArr);
+                UnityEngine.Object.DestroyImmediate(normalArr);
                 return false;
             }
+
+            CreateOrReplaceAsset(albedoArr, albedoPath);
+            CreateOrReplaceAsset(normalArr, normalPath);
             CreateOrReplaceAsset(collapsed, meshPath);
 
-            Material bakedMat = new Material(trackShader) { name = $"{safeName}_{pathHash}_AetherTrackMat" };
+            Material bakedMat = new Material(trackShader)
+            {
+                name = $"{safeName}_{pathHash}_AetherTrackMat",
+                enableInstancing = true
+            };
             bakedMat.SetColor("_BaseColor", Color.white);
             bakedMat.SetTexture("_AlbedoArray", AssetDatabase.LoadAssetAtPath<Texture2DArray>(albedoPath));
             bakedMat.SetTexture("_NormalArray", AssetDatabase.LoadAssetAtPath<Texture2DArray>(normalPath));

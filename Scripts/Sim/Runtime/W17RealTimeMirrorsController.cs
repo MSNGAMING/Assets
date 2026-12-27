@@ -241,13 +241,15 @@ namespace Aether.Driving
                 return;
             }
 
-            // Native Unity 6 URP RenderGraph staggering: enable at most ONE lightweight mirror camera per frame
+            // Native Unity 6 URP RenderGraph staggering: enable at most ONE visible mirror camera per frame
             int cycle = Mathf.Max(2, updateIntervalFrames);
             int mod = frameCounter % cycle;
+            bool leftVis = (leftGlassQuad != null && leftGlassQuad.isVisible) || (leftMirrorRenderer != null && leftMirrorRenderer.isVisible);
+            bool rightVis = (rightGlassQuad != null && rightGlassQuad.isVisible) || (rightMirrorRenderer != null && rightMirrorRenderer.isVisible);
             if (leftCam != null)
-                leftCam.enabled = (mod == 0);
+                leftCam.enabled = leftVis && (mod == 0);
             if (rightCam != null)
-                rightCam.enabled = (mod == 1);
+                rightCam.enabled = rightVis && (mod == 1);
         }
 
         private void SetupMirrors()

@@ -1017,7 +1017,7 @@ namespace Aether.EditorTools
                         if (File.Exists(cand)) { mapIniPath = cand; break; }
                     }
                 }
-                catch { }
+                catch (Exception ex) { Debug.LogWarning($"[AetherKn5Studio] Failed scanning map.ini under '{sourceDir}': {ex.Message}"); }
             }
             if (!string.IsNullOrEmpty(mapIniPath))
             {
@@ -1099,7 +1099,7 @@ namespace Aether.EditorTools
                     string full = Path.GetFullPath(Path.Combine(baseDir, relativeCandidates[i]));
                     if (File.Exists(full)) return full;
                 }
-                catch { }
+                catch (Exception ex) { Debug.LogWarning($"[AetherKn5Studio] Failed checking candidate path under '{baseDir}': {ex.Message}"); }
             }
             // Check 1-level layout subfolders under ui/ (common for multi-layout AC tracks)
             try
@@ -1118,7 +1118,7 @@ namespace Aether.EditorTools
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { Debug.LogWarning($"[AetherKn5Studio] Failed scanning ui subfolders under '{baseDir}': {ex.Message}"); }
             return string.Empty;
         }
 
@@ -1140,7 +1140,7 @@ namespace Aether.EditorTools
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { Debug.LogWarning($"[AetherKn5Studio] Failed scanning skin images under '{carDir}': {ex.Message}"); }
             return string.Empty;
         }
 

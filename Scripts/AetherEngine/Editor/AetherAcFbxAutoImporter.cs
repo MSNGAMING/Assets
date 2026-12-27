@@ -301,6 +301,7 @@ namespace Aether.EditorTools
                 {
                     // NEVER set BatchingStatic on track meshes (prevents UInt32 vertex explosion in Unity 6 URP/DX12)
                     StaticEditorFlags flags = GameObjectUtility.GetStaticEditorFlags(t.gameObject);
+                    Undo.RecordObject(t.gameObject, "Clear BatchingStatic on track mesh");
                     GameObjectUtility.SetStaticEditorFlags(t.gameObject, (flags & ~StaticEditorFlags.BatchingStatic) | StaticEditorFlags.OccludeeStatic);
                     mr.lightProbeUsage = LightProbeUsage.Off;
                     mr.reflectionProbeUsage = ReflectionProbeUsage.Simple;
@@ -308,9 +309,14 @@ namespace Aether.EditorTools
 
                 if (mf == null || mf.sharedMesh == null) continue;
 
-                // Kunos AC physics prefix check: leading digit '1'..'9' means collidable physics mesh; '0' means visual-only
-                bool hasKunosPhysicsDigit = raw.Length >= 2 && char.IsDigit(raw[0]) && raw[0] != '0';
-                bool isExplicitZeroVisual = raw.Length >= 2 && raw[0] == '0';
+                // Kunos AC physics prefix check: leading integer != 0 (e.g. 1ROAD, 01ROAD, 10WALL) is collidable; bare '0' prefix (0TREE) is visual-only
+                int digitLen = 0;
+                while (digitLen < upper.Length && char.IsDigit(upper[digitLen])) digitLen++;
+                string strippedUpper = digitLen > 0 ? upper.Substring(digitLen) : upper;
+                int prefixVal = 0;
+                bool hasLeadingDigits = digitLen > 0 && int.TryParse(upper.Substring(0, digitLen), out prefixVal);
+                bool hasKunosPhysicsDigit = hasLeadingDigits && prefixVal > 0;
+                bool isExplicitZeroVisual = hasLeadingDigits && prefixVal == 0;
                 bool isSurfacesChild = t.parent != null && string.Equals(t.parent.name.Trim(), "Surfaces", StringComparison.OrdinalIgnoreCase);
                 bool isWall = upper.Contains("WALL") || upper.Contains("BARRIER") || upper.Contains("GUARDRAIL") ||
                               upper.Contains("ARMCO") || upper.Contains("TYREWALL") || upper.Contains("TECPRO") ||
@@ -321,8 +327,8 @@ namespace Aether.EditorTools
                 bool isKerb = upper.Contains("KERB") || upper.Contains("CURB");
                 bool isPit = upper.Contains("PITLANE") || (hasKunosPhysicsDigit && upper.Contains("PIT"));
                 bool isRoad = upper.Contains("MAIN_ASPHALT") || upper.Contains("TRACK_SURFACE") || upper.Contains("TRACK_MAIN") ||
-                              upper.Contains("1ROAD") || upper.Contains("1ASPHALT") || upper.Contains("ROAD_") || upper.Contains("_ROAD") ||
-                              upper.Contains("TARMAC");
+                              strippedUpper.StartsWith("ROAD") || strippedUpper.StartsWith("ASPHALT") ||
+                              upper.Contains("ROAD_") || upper.Contains("_ROAD") || upper.Contains("TARMAC");
                 bool alreadyTrackSurfaceLayer = layerSurface >= 0 && t.gameObject.layer == layerSurface;
 
                 if (isExplicitZeroVisual)
@@ -333,7 +339,7 @@ namespace Aether.EditorTools
                     continue;
                 }
 
-                if ((hasKunosPhysicsDigit && isWall) || upper.StartsWith("1WALL") || upper.Contains("TRACK_BARRIERS"))
+                if ((hasKunosPhysicsDigit && isWall) || (hasKunosPhysicsDigit && strippedUpper.StartsWith("WALL")) || upper.Contains("TRACK_BARRIERS"))
                 {
                     if (layerBarrier >= 0) t.gameObject.layer = layerBarrier;
                     MeshCollider mc = t.GetComponent<MeshCollider>();
@@ -343,8 +349,8 @@ namespace Aether.EditorTools
                     if (mc.sharedMesh == null) mc.sharedMesh = mf.sharedMesh;
                     mc.convex = false;
                     mc.sharedMaterial = zeroFric;
-                    // Invisible Kunos physics-only walls (1WALL_*, 2WALL_*, etc.) shouldn't render
-                    if (hasKunosPhysicsDigit && upper.Substring(1).StartsWith("WALL") && mr != null)
+                    // Invisible Kunos physics-only walls (1WALL_*, 2WALL_*, 10WALL_*, etc.) shouldn't render
+                    if (hasKunosPhysicsDigit && strippedUpper.StartsWith("WALL") && mr != null)
                         mr.enabled = false;
                     wallCols++;
                 }

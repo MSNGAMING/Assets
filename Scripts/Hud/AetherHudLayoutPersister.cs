@@ -81,7 +81,16 @@ namespace Aether.Hud
             if (string.IsNullOrWhiteSpace(json))
                 return false;
 
-            CanvasLayoutBundle bundle = JsonUtility.FromJson<CanvasLayoutBundle>(json);
+            CanvasLayoutBundle bundle = null;
+            try
+            {
+                bundle = JsonUtility.FromJson<CanvasLayoutBundle>(json);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[AetherHudLayoutPersister] Ignoring corrupt layout JSON for '{gameObject.name}': {ex.Message}");
+                return false;
+            }
             if (bundle == null || bundle.Widgets == null || bundle.Widgets.Count == 0)
                 return false;
 
@@ -90,6 +99,7 @@ namespace Aether.Hud
             {
                 WidgetRectSnapshot snap = bundle.Widgets[i];
                 if (string.IsNullOrEmpty(snap.RelativePath)) continue;
+                if (snap.RelativePath.IndexOf("SafeArea", StringComparison.OrdinalIgnoreCase) >= 0) continue;
 
                 Transform target = transform.Find(snap.RelativePath);
                 if (target == null) continue;
@@ -137,6 +147,7 @@ namespace Aether.Hud
                 Transform child = parent.GetChild(i);
                 RectTransform rt = child as RectTransform;
                 if (rt == null) continue;
+                if (string.Equals(child.name, "SafeArea", StringComparison.OrdinalIgnoreCase)) continue;
 
                 string rel = string.IsNullOrEmpty(prefix) ? child.name : (prefix + "/" + child.name);
                 output.Add(new WidgetRectSnapshot

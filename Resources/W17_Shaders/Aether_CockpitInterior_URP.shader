@@ -34,6 +34,7 @@ Shader "Aether/CockpitInterior_URP"
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
+            #pragma shader_feature_local_fragment _EMISSION
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
@@ -121,13 +122,19 @@ Shader "Aether/CockpitInterior_URP"
                 albedo *= lerp(1.0h, twill, carbonW * 0.55h);
 
                 half smoothness = lerp(1.0h - (half)_AlcantaraRoughness, (half)_Smoothness * saturate(twill), carbonW);
-                half3 emissive = SAMPLE_TEXTURE2D(_EmissionMap, sampler_EmissionMap, IN.uv).rgb * (half3)_EmissionColor.rgb;
+                #ifdef _EMISSION
+                    half3 emissive = SAMPLE_TEXTURE2D(_EmissionMap, sampler_EmissionMap, IN.uv).rgb * (half3)_EmissionColor.rgb;
+                #else
+                    half3 emissive = half3(0.0h, 0.0h, 0.0h);
+                #endif
 
                 InputData inputData = (InputData)0;
+                inputData.positionCS = IN.positionCS;
                 inputData.positionWS = IN.positionWS;
                 inputData.normalWS = normalize((half3)IN.normalWS);
                 inputData.viewDirectionWS = (half3)GetWorldSpaceNormalizeViewDir(IN.positionWS);
                 inputData.shadowCoord = TransformWorldToShadowCoord(IN.positionWS);
+                inputData.shadowMask = half4(1.0h, 1.0h, 1.0h, 1.0h);
                 inputData.fogCoord = IN.fogFactor;
                 inputData.bakedGI = SampleSH(inputData.normalWS);
                 inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(IN.positionCS);

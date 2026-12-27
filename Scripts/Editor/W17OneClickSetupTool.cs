@@ -899,7 +899,7 @@ namespace Aether.EditorTools
             {
                 mainCam.allowHDR = true;
                 mainCam.allowMSAA = true;
-                mainCam.nearClipPlane = Mathf.Min(mainCam.nearClipPlane, 0.08f);
+                mainCam.nearClipPlane = Mathf.Max(mainCam.nearClipPlane, 0.15f);
                 mainCam.farClipPlane = Mathf.Max(mainCam.farClipPlane, 2200f);
                 EditorUtility.SetDirty(mainCam);
             }

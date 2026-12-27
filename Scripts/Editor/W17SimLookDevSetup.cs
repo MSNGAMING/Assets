@@ -247,7 +247,8 @@ namespace Aether.EditorTools
 
             probe.mode = ReflectionProbeMode.Realtime;
             probe.refreshMode = ReflectionProbeRefreshMode.OnAwake; // Renders once on scene load -> 0.0 ms/frame runtime!
-            probe.timeSlicingMode = ReflectionProbeTimeSlicingMode.NoTimeSlicing;
+            probe.timeSlicingMode = ReflectionProbeTimeSlicingMode.IndividualFaces;
+            probe.boxProjection = false;
             probe.resolution = 256;
             probe.hdr = true;
             probe.intensity = 1.35f;
@@ -256,8 +257,13 @@ namespace Aether.EditorTools
             probe.farClipPlane = 500f;
             probe.clearFlags = ReflectionProbeClearFlags.Skybox;
 
-            int playerLayer = LayerMask.NameToLayer("PlayerCar");
-            probe.cullingMask = playerLayer >= 0 ? (~(1 << playerLayer)) : ~0;
+            int mask = ~0;
+            foreach (string ln in new[] { "PlayerCar", "TrackTrigger", "UI", "VFX" })
+            {
+                int li = LayerMask.NameToLayer(ln);
+                if (li >= 0) mask &= ~(1 << li);
+            }
+            probe.cullingMask = mask;
             EditorUtility.SetDirty(probe);
         }
 
@@ -306,8 +312,16 @@ namespace Aether.EditorTools
 
                         if (!matForceUnlit)
                         {
-                            // Keep real start/gantry/pit light boards emissive; extinguish accidental white/green emission on terrain/asphalt/grass
-                            if (mn.Contains("light") || mn.Contains("lamp") || mn.Contains("led") || mn.Contains("sign") || mn.Contains("gantry"))
+                            // Keep real start/gantry/pit light boards emissive while avoiding false positives like daylight/signal/design
+                            bool isSurface = mn.Contains("road") || mn.Contains("asphalt") || mn.Contains("kerb") ||
+                                             mn.Contains("curb") || mn.Contains("grass") || mn.Contains("terrain") ||
+                                             mn.Contains("wall") || mn.Contains("barrier");
+                            bool isExplicitLight = !isSurface &&
+                                                   !mn.Contains("daylight") && !mn.Contains("signal") && !mn.Contains("design") &&
+                                                   (mn.Contains("floodlight") || mn.Contains("light_board") || mn.Contains("pitlight") ||
+                                                    mn.Contains("lamp") || mn.Contains("led_board") || mn.Contains("gantry_light") ||
+                                                    mn.Contains("start_light") || mn.Contains("marshal"));
+                            if (isExplicitLight)
                                 continue;
                         }
 
@@ -418,7 +432,7 @@ namespace Aether.EditorTools
                     {
                         if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.84f);
                         if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0.16f);
-                        if (m.HasProperty("_ClearCoatMask")) m.SetFloat("_ClearCoatMask", 0.90f);
+                        if (m.HasProperty("_ClearcoatMask")) m.SetFloat("_ClearcoatMask", 0.90f);
                         if (m.HasProperty("_ClearCoatSmoothness")) m.SetFloat("_ClearCoatSmoothness", 0.96f);
                     }
                     else if (isDriver)
@@ -447,7 +461,7 @@ namespace Aether.EditorTools
                                 m.SetFloat("_Smoothness", 0.84f);
                             if (m.HasProperty("_Metallic") && m.GetFloat("_Metallic") < 0.14f)
                                 m.SetFloat("_Metallic", 0.26f);
-                            if (m.HasProperty("_ClearCoatMask")) m.SetFloat("_ClearCoatMask", 0.88f);
+                            if (m.HasProperty("_ClearcoatMask")) m.SetFloat("_ClearcoatMask", 0.88f);
                             if (m.HasProperty("_ClearCoatSmoothness")) m.SetFloat("_ClearCoatSmoothness", 0.95f);
                         }
                     }

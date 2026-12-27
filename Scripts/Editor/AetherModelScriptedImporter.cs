@@ -407,7 +407,7 @@ namespace Aether.EditorTools
                     smr.rootBone = bCount > 0 ? bones[0] : sk.go.transform;
                     smr.sharedMesh = sk.mesh;
                     smr.sharedMaterials = sk.mats;
-                    smr.quality = SkinQuality.Bone4;
+                    smr.quality = SkinQuality.Auto;
                     smr.updateWhenOffscreen = false;
                 }
 
@@ -482,7 +482,7 @@ namespace Aether.EditorTools
 
             bool isForcedUnlit = !string.IsNullOrEmpty(entry.name) &&
                                  entry.name.IndexOf("pitgebouw", StringComparison.OrdinalIgnoreCase) >= 0;
-            if (!isForcedUnlit && entry.emissionStrength > 0.01f)
+            if (!isForcedUnlit && entry.emissionStrength > 0.01f && (entry.emissionR + entry.emissionG + entry.emissionB) > 0.02f)
             {
                 Color em = new Color(entry.emissionR, entry.emissionG, entry.emissionB) * entry.emissionStrength;
                 mat.SetColor("_EmissionColor", em);
