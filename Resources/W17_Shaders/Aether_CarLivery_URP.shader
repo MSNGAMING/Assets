@@ -36,7 +36,7 @@ Shader "Aether/CarLivery_URP"
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
-            #pragma multi_compile _ _SHADOWS_SOFT
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
             #define _CLEARCOAT 1
@@ -64,15 +64,15 @@ Shader "Aether/CarLivery_URP"
                 half3 skyHorizon = lerp(half3(0.84h, 0.91h, 1.00h), half3(0.54h, 0.60h, 0.68h), rain);
                 half3 groundBounce = half3(0.08h, 0.09h, 0.10h);
                 half3 hemi = reflDir.y >= 0.0h
-                    ? lerp(skyHorizon, skyZenith, pow(saturate(reflDir.y), 0.58h))
+                    ? lerp(skyHorizon, skyZenith, pow(max(saturate(reflDir.y), 1e-5h), 0.58h))
                     : lerp(skyHorizon * 0.40h, groundBounce, saturate(-reflDir.y * 3.0h));
                 // Crisp horizon specular band (simulates bright open horizon wrapping smoothly over curved F1 sidepods & nose)
                 half horBand = exp(-reflDir.y * reflDir.y * 18.0h) * lerp(0.55h, 0.25h, roughness);
                 hemi += skyHorizon * horBand * (1.0h - rain * 0.45h);
                 Light mainLight = GetMainLight();
-                half sunAlign = saturate(dot(reflDir, (half3)mainLight.direction));
-                half broadGlint = pow(sunAlign, lerp(24.0h, 6.0h, roughness)) * 0.45h;
-                half sharpGlint = pow(sunAlign, lerp(140.0h, 18.0h, roughness)) * 1.65h;
+                float sunAlign = max(saturate(dot((float3)reflDir, mainLight.direction)), 1e-5);
+                half broadGlint = (half)(pow(sunAlign, lerp(24.0, 6.0, (float)roughness)) * 0.45);
+                half sharpGlint = (half)(pow(sunAlign, lerp(140.0, 18.0, (float)roughness)) * 1.65);
                 return hemi + (half3)mainLight.color * (broadGlint + sharpGlint) * (1.0h - rain * 0.55h);
             }
 
@@ -124,7 +124,7 @@ Shader "Aether/CarLivery_URP"
                 // Stretch droplets longitudinally as speed rises
                 d.y /= (1.0 + speed01 * 2.4);
                 float r2 = dot(d, d);
-                float bead = smoothstep(0.085, 0.015, r2) * step(0.42, h);
+                float bead = (1.0 - smoothstep(0.015, 0.085, r2)) * step(0.42, h);
                 return (half2)(d * bead * 4.5);
             }
 
@@ -188,7 +188,7 @@ Shader "Aether/CarLivery_URP"
 
                 // Grounded lower-body contact AO + dynamic track grime & rubber dust
                 half heightMask = 1.0h - smoothstep(0.08h, 0.55h, (half)IN.positionOS.y);
-                half lowerAo = lerp(1.0h, 0.68h, smoothstep(0.32h, 0.04h, (half)IN.positionOS.y));
+                half lowerAo = lerp(1.0h, 0.68h, 1.0h - smoothstep(0.04h, 0.32h, (half)IN.positionOS.y));
                 half dirt = saturate((half)_DirtAmount * heightMask);
                 albedo = lerp(albedo, (half3)_DirtColor.rgb, dirt * 0.72h);
                 smoothness = lerp(smoothness, 0.18h, dirt);
@@ -221,7 +221,7 @@ Shader "Aether/CarLivery_URP"
                 half4 col = UniversalFragmentPBR(inputData, surfaceData);
 
                 // Clearcoat Fresnel rim reflection (position-correct probe + studio horizon sky sheen so curves pop sharply!)
-                half fresnel = (0.05h + 0.95h * pow(1.0h - ndv, 3.6h)) * ((half)_FresnelRimBoost + 0.10h + wetFilm * 0.30h);
+                half fresnel = (0.05h + 0.95h * pow(max(1.0h - ndv, 1e-5h), 3.6h)) * ((half)_FresnelRimBoost + 0.10h + wetFilm * 0.30h);
                 half3 reflDir = reflect(-viewDirWS, finalN);
                 half3 envSpec;
                 half hemiStr = lerp(0.75h, max(0.50h, (half)_AetherHemiReflectStrength), ctrl);

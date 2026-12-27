@@ -28,7 +28,8 @@ Shader "W17/PBR_MultiMatArray"
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
-            #pragma multi_compile _ _SHADOWS_SOFT
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
+            #pragma shader_feature_local_fragment _ALPHATEST_ON
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
 
@@ -107,7 +108,7 @@ Shader "W17/PBR_MultiMatArray"
             {
                 float4 positionCS  : SV_POSITION;
                 float2 uv          : TEXCOORD0;
-                float sliceIdx : TEXCOORD1;
+                nointerpolation float sliceIdx : TEXCOORD1;
                 float3 positionWS  : TEXCOORD2;
                 float3 normalWS    : TEXCOORD3;
                 float4 tangentWS   : TEXCOORD4;
@@ -138,7 +139,7 @@ Shader "W17/PBR_MultiMatArray"
                 return OUT;
             }
 
-            half4 frag(Varyings IN) : SV_Target
+            half4 frag(Varyings IN, FRONT_FACE_TYPE facing : FRONT_FACE_SEMANTIC) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(IN);
                 int idx = clamp((int)round(IN.sliceIdx), 0, 63);
@@ -147,10 +148,12 @@ Shader "W17/PBR_MultiMatArray"
                 half4 sliceCol = _SliceColors[idx];
                 half4 albedo = albedoSample * sliceCol;
 
+                #ifdef _ALPHATEST_ON
                 if (_AlphaClip > 0.5h)
                 {
                     clip(albedo.a - _Cutoff);
                 }
+                #endif
 
                 albedo.rgb *= _BaseColor.rgb;
 
@@ -158,8 +161,8 @@ Shader "W17/PBR_MultiMatArray"
                 half smoothness = lerp(pbr.x, _Smoothness, _SmoothnessOverrideWeight);
                 half metallic = pbr.y;
 
-                // World normal (with optional per-slice normal map)
-                float3 N = normalize(IN.normalWS);
+                // World normal (with double-sided facing flip + optional per-slice normal map)
+                float3 N = normalize(IN.normalWS) * IS_FRONT_VFACE(facing, 1.0, -1.0);
                 if (pbr.w > 0.5h)
                 {
                     half4 nSample = SAMPLE_TEXTURE2D_ARRAY(_NormalArray, sampler_NormalArray, IN.uv, idx);
@@ -172,9 +175,9 @@ Shader "W17/PBR_MultiMatArray"
                 // Detect flat, neutral-toned tarmac/asphalt slices (leaves grass, sand, walls & bright kerbs clean!)
                 half luma = dot(albedo.rgb, half3(0.299h, 0.587h, 0.114h));
                 half chroma = max(albedo.r, max(albedo.g, albedo.b)) - min(albedo.r, min(albedo.g, albedo.b));
-                half isRoadAsphalt = (IN.normalWS.y > 0.80 && metallic < 0.12h && luma < 0.34h && chroma < 0.10h) ? 1.0h : 0.0h;
-                half camDist = length((half3)(_WorldSpaceCameraPos - IN.positionWS));
-                half detailFade = smoothstep(95.0h, 10.0h, camDist);
+                half isRoadAsphalt = (N.y > 0.80 && metallic < 0.12h && luma < 0.34h && chroma < 0.10h) ? 1.0h : 0.0h;
+                float camDist = length(_WorldSpaceCameraPos - IN.positionWS);
+                half detailFade = (half)(1.0 - smoothstep(10.0, 95.0, camDist));
                 half microAO = 1.0h;
 
                 // Dynamic wet asphalt darkening & 1:1 world-space puddle pooling + rain ripples (matches AetherEnvironmentKernel)
@@ -193,7 +196,7 @@ Shader "W17/PBR_MultiMatArray"
                     smoothness = max(smoothness, lerp(0.24h, 0.38h, aggMacro) * lerp(0.88h, 1.08h, aggGrain));
                 }
 
-                if (wet > 0.01h && IN.normalWS.y > 0.72 && metallic < 0.15h)
+                if (wet > 0.01h && isRoadAsphalt > 0.5h)
                 {
                     half basin = W17ValueNoise2D(IN.positionWS.xz * 0.055);
                     half med = W17ValueNoise2D(IN.positionWS.xz * 0.19 + float2(7.3, 13.1));
@@ -217,19 +220,19 @@ Shader "W17/PBR_MultiMatArray"
                 float4 shadowCoord = TransformWorldToShadowCoord(IN.positionWS);
                 Light mainLight = GetMainLight(shadowCoord);
 
-                // Energy-Conserving Smith-GGX PBR Direct + Skybox Reflection Probe Specular
+                // Energy-Conserving Smith-GGX PBR Direct + Skybox Reflection Probe Specular (float D prevents FP16 clamp)
                 float3 L = normalize(mainLight.direction);
-                float3 H = normalize(L + V);
+                float3 H = normalize(L + V + 1e-5);
                 half NdotL = saturate(dot(N, L));
-                half NdotV = saturate(dot(N, V)) + 1e-4h;
-                half NdotH = saturate(dot(N, H));
+                half NdotV = max(saturate(dot(N, V)), 1e-4h);
+                float NdotH = saturate(dot(N, H));
                 half LdotH = saturate(dot(L, H));
 
                 half perceptualRough = max(0.05h, 1.0h - smoothness);
-                half roughness = perceptualRough * perceptualRough;
-                half rough2 = max(0.0005h, roughness * roughness);
-                half dDenom = NdotH * NdotH * (rough2 - 1.0h) + 1.0h;
-                half D = rough2 / max(0.001h, 3.14159h * dDenom * dDenom);
+                float roughness = (float)perceptualRough * (float)perceptualRough;
+                float rough2 = max(1e-4, roughness * roughness);
+                float dDenom = (NdotH * rough2 - NdotH) * NdotH + 1.0;
+                half D = (half)(rough2 / max(1e-7, 3.14159265 * dDenom * dDenom));
 
                 half k = (perceptualRough + 1.0h);
                 k = (k * k) * 0.125h;
@@ -237,15 +240,14 @@ Shader "W17/PBR_MultiMatArray"
                 half gL = NdotL * (1.0h - k) + k;
                 half Vis = 0.25h / max(0.001h, gV * gL);
 
-                half fresnel = pow(1.0h - NdotV, 5.0h);
-                half fresnelH = pow(1.0h - LdotH, 5.0h);
+                half fresnel = pow(max(1.0h - NdotV, 1e-5h), 5.0h);
+                half fresnelH = pow(max(1.0h - LdotH, 1e-5h), 5.0h);
                 half3 F0 = lerp(half3(0.04h, 0.04h, 0.04h), albedo.rgb, metallic);
                 half3 Fspec = F0 + (1.0h - F0) * fresnelH;
                 half3 Fenv = F0 + (max((half3)smoothness, F0) - F0) * fresnel;
 
                 half3 kd = (1.0h - Fspec) * (1.0h - metallic);
                 half3 directDiffuse = kd * albedo.rgb * mainLight.color * (NdotL * mainLight.shadowAttenuation);
-                // Match URP directional-light PI normalization so specular highlights pop sharply on bodywork & wet tarmac
                 half3 directSpec = min(half3(8.0h, 8.0h, 8.0h), Fspec * (D * Vis * 3.14159h)) * mainLight.color * (NdotL * mainLight.shadowAttenuation);
 
                 // Ambient SH + reflection probe / analytical storm-sky Fresnel reflection fallback
@@ -254,21 +256,21 @@ Shader "W17/PBR_MultiMatArray"
                 half3 probeRefl = GlossyEnvironmentReflection(reflDir, IN.positionWS, perceptualRough, 1.0h);
                 half3 skyZen = lerp(half3(0.11h, 0.28h, 0.64h), half3(0.14h, 0.18h, 0.24h), rain);
                 half3 skyHor = lerp(half3(0.68h, 0.79h, 0.92h), half3(0.50h, 0.56h, 0.64h), rain);
-                half3 anaSky = lerp(skyHor, skyZen, pow(saturate(reflDir.y), 0.7h));
+                half3 anaSky = lerp(skyHor, skyZen, pow(max(saturate(reflDir.y), 1e-5h), 0.7h));
                 half3 envReflect = lerp(probeRefl, anaSky, puddle > 0.04h ? 0.42h : 0.20h) * Fenv;
 
                 half3 finalRgb = directDiffuse + directSpec + ambient + envReflect;
                 if (isRoadAsphalt > 0.5h && puddle < 0.35h)
                 {
-                    half dryFres = pow(1.0h - NdotV, 4.2h) * 0.24h * (1.0h - wet * 0.65h);
-                    half sunSheen = pow(saturate(dot(reflDir, L)), 14.0h) * mainLight.shadowAttenuation;
+                    half dryFres = pow(max(1.0h - NdotV, 1e-5h), 4.2h) * 0.24h * (1.0h - wet * 0.65h);
+                    half sunSheen = pow(max(saturate(dot(reflDir, L)), 1e-5h), 14.0h) * mainLight.shadowAttenuation;
                     half grainHash = W17ValueNoise2D(IN.positionWS.xz * 24.0);
-                    half glint = smoothstep(0.83h, 0.99h, grainHash) * pow(NdotH, 24.0h) * (1.0h - rain * 0.70h) * detailFade;
+                    half glint = smoothstep(0.83h, 0.99h, grainHash) * pow(max((half)NdotH, 1e-5h), 24.0h) * (1.0h - rain * 0.70h) * detailFade;
                     finalRgb += (half3(0.42h, 0.52h, 0.68h) * 0.30h + mainLight.color * sunSheen * 0.45h) * dryFres + mainLight.color * glint * 0.50h;
                 }
                 if (puddle > 0.04h)
                 {
-                    half pudFres = (0.08h + 0.92h * pow(1.0h - NdotV, 3.2h)) * puddle * 0.82h;
+                    half pudFres = (0.08h + 0.92h * pow(max(1.0h - NdotV, 1e-5h), 3.2h)) * puddle * 0.82h;
                     finalRgb = lerp(finalRgb, lerp(probeRefl, anaSky, 0.42h), saturate(pudFres));
                 }
                 finalRgb = MixFog(finalRgb, IN.fogFactor);
@@ -290,6 +292,7 @@ Shader "W17/PBR_MultiMatArray"
             #pragma target 3.5
             #pragma vertex ShadowVert
             #pragma fragment ShadowFrag
+            #pragma shader_feature_local_fragment _ALPHATEST_ON
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
@@ -321,7 +324,7 @@ Shader "W17/PBR_MultiMatArray"
             {
                 float4 positionCS : SV_POSITION;
                 float2 uv         : TEXCOORD0;
-                float sliceIdx : TEXCOORD1;
+                nointerpolation float sliceIdx : TEXCOORD1;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -337,18 +340,27 @@ Shader "W17/PBR_MultiMatArray"
                 OUT.uv = IN.uv0 * _SliceST[idx].xy + _SliceST[idx].zw;
                 float3 posWS = TransformObjectToWorld(IN.positionOS.xyz);
                 float3 normWS = TransformObjectToWorldNormal(IN.normalOS);
-                OUT.positionCS = TransformWorldToHClip(ApplyShadowBias(posWS, normWS, _LightDirection));
+                float4 positionCS = TransformWorldToHClip(ApplyShadowBias(posWS, normWS, _LightDirection));
+                #if UNITY_REVERSED_Z
+                    positionCS.z = min(positionCS.z, positionCS.w * UNITY_NEAR_CLIP_VALUE);
+                #else
+                    positionCS.z = max(positionCS.z, positionCS.w * UNITY_NEAR_CLIP_VALUE);
+                #endif
+                OUT.positionCS = positionCS;
                 return OUT;
             }
 
             half4 ShadowFrag(Varyings IN) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(IN);
+                #ifdef _ALPHATEST_ON
                 if (_AlphaClip > 0.5h)
                 {
-                    half a = SAMPLE_TEXTURE2D_ARRAY(_AlbedoArray, sampler_AlbedoArray, IN.uv, clamp((int)round(IN.sliceIdx), 0, 63)).a * _SliceColors[clamp((int)round(IN.sliceIdx), 0, 63)].a;
+                    int idx = clamp((int)round(IN.sliceIdx), 0, 63);
+                    half a = SAMPLE_TEXTURE2D_ARRAY(_AlbedoArray, sampler_AlbedoArray, IN.uv, idx).a * _SliceColors[idx].a;
                     clip(a - _Cutoff);
                 }
+                #endif
                 return 0;
             }
             ENDHLSL

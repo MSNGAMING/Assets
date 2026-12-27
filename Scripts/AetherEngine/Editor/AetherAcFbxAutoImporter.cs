@@ -309,10 +309,12 @@ namespace Aether.EditorTools
                 bool hasKunosPhysicsDigit = raw.Length >= 2 && char.IsDigit(raw[0]) && raw[0] != '0';
                 bool isExplicitZeroVisual = raw.Length >= 2 && raw[0] == '0';
                 bool isSurfacesChild = t.parent != null && string.Equals(t.parent.name.Trim(), "Surfaces", StringComparison.OrdinalIgnoreCase);
-                bool isWall = upper.Contains("WALL") || upper.Contains("BARRIER") || upper.Contains("GUARDRAIL");
+                bool isWall = upper.Contains("WALL") || upper.Contains("BARRIER") || upper.Contains("GUARDRAIL") ||
+                              upper.Contains("ARMCO") || upper.Contains("TYREWALL") || upper.Contains("TECPRO") ||
+                              upper.Contains("SAFER") || upper.Contains("CATCHFENCE");
                 bool isGravel = upper.Contains("SAND") || upper.Contains("GRAVEL");
                 bool isGrass = upper.Contains("GRASS") || upper.Contains("ASTRO") || upper.Contains("FRICTION_ASPHALT") || upper.Contains("FRICTION ASPHALT") || upper.Contains("VERGE");
-                bool isRunoff = upper.Contains("RUNOFF") || upper.Contains("CONCRETE");
+                bool isRunoff = upper.Contains("RUNOFF") || (!isWall && upper.Contains("CONCRETE"));
                 bool isKerb = upper.Contains("KERB") || upper.Contains("CURB");
                 bool isPit = upper.Contains("PITLANE") || (hasKunosPhysicsDigit && upper.Contains("PIT"));
                 bool isRoad = upper.Contains("MAIN_ASPHALT") || upper.Contains("TRACK_SURFACE") || upper.Contains("TRACK_MAIN") ||
@@ -334,6 +336,8 @@ namespace Aether.EditorTools
                     MeshCollider mc = t.GetComponent<MeshCollider>();
                     if (mc == null) mc = Undo.AddComponent<MeshCollider>(t.gameObject);
                     if (mc == null) continue;
+                    mc.enabled = true;
+                    if (mc.sharedMesh == null) mc.sharedMesh = mf.sharedMesh;
                     mc.convex = false;
                     mc.sharedMaterial = zeroFric;
                     // Invisible Kunos physics-only walls (1WALL_*, 2WALL_*, etc.) shouldn't render

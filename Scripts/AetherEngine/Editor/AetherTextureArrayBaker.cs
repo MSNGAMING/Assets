@@ -35,7 +35,8 @@ namespace Aether.EditorTools
 
             string trackPrefix = SanitizeFileName(trackRoot.gameObject.name);
             if (string.IsNullOrEmpty(trackPrefix)) trackPrefix = "Track";
-            string trackOutputDir = $"{OutputRoot}/{trackPrefix}";
+            string sceneKey = ComputeSceneNamespaceKey(trackRoot.gameObject.scene);
+            string trackOutputDir = $"{OutputRoot}/{trackPrefix}_{sceneKey}";
             EnsureFolder(OutputRoot);
             EnsureFolder(trackOutputDir);
             int bakedCount = 0;
@@ -105,10 +106,15 @@ namespace Aether.EditorTools
                 EditorUserBuildSettings.activeBuildTarget == BuildTarget.iOS;
             if (wantAstcCompress)
             {
-                if (SystemInfo.IsFormatSupported(GraphicsFormat.RGBA_ASTC6X6_SRGB, GraphicsFormatUsage.Sample))
-                    targetAlbedoFmt = TextureFormat.ASTC_6x6;
-                if (SystemInfo.IsFormatSupported(GraphicsFormat.RGBA_ASTC4X4_UNorm, GraphicsFormatUsage.Sample))
-                    targetNormalFmt = TextureFormat.ASTC_4x4;
+                bool okAlbedo = SystemInfo.IsFormatSupported(GraphicsFormat.RGBA_ASTC6X6_SRGB, GraphicsFormatUsage.Sample);
+                bool okNormal = SystemInfo.IsFormatSupported(GraphicsFormat.RGBA_ASTC4X4_UNorm, GraphicsFormatUsage.Sample);
+                if (!okAlbedo || !okNormal)
+                {
+                    Debug.LogWarning($"[AetherTextureArrayBaker] Skipping '{mr.gameObject.name}': Editor host GPU does not support ASTC sampling ({okAlbedo}/{okNormal}); refusing to silently bake uncompressed RGBA32 arrays (~682 MiB per pair). Bake on an ASTC-capable host or keep TextureImporter per-platform overrides.");
+                    return false;
+                }
+                targetAlbedoFmt = TextureFormat.ASTC_6x6;
+                targetNormalFmt = TextureFormat.ASTC_4x4;
             }
 
             Texture2DArray albedoArr = new Texture2DArray(resolution, resolution, sliceCount, TextureFormat.RGBA32, true, false)
@@ -211,13 +217,25 @@ namespace Aether.EditorTools
             bakedMat.SetTexture("_NormalArray", AssetDatabase.LoadAssetAtPath<Texture2DArray>(normalPath));
             CreateOrReplaceAsset(bakedMat, matPath);
 
+            Mesh collapsedMeshAsset = AssetDatabase.LoadAssetAtPath<Mesh>(meshPath);
             Undo.RecordObject(mf, "Assign Collapsed Aether Track Mesh");
             Undo.RecordObject(mr, "Assign Aether Texture2DArray Material");
-            mf.sharedMesh = AssetDatabase.LoadAssetAtPath<Mesh>(meshPath);
+            mf.sharedMesh = collapsedMeshAsset;
             mr.sharedMaterials = new[] { AssetDatabase.LoadAssetAtPath<Material>(matPath) };
+            MeshCollider mc = mf.GetComponent<MeshCollider>();
+            if (mc != null && collapsedMeshAsset != null)
+            {
+                Undo.RecordObject(mc, "Update Collapsed Aether Track MeshCollider");
+                mc.sharedMesh = collapsedMeshAsset;
+                EditorUtility.SetDirty(mc);
+            }
             // NEVER set BatchingStatic on large UInt32 meshes
             StaticEditorFlags flags = GameObjectUtility.GetStaticEditorFlags(mr.gameObject);
-            GameObjectUtility.SetStaticEditorFlags(mr.gameObject, (flags & ~StaticEditorFlags.BatchingStatic) | StaticEditorFlags.OccludeeStatic);
+            if ((flags & StaticEditorFlags.BatchingStatic) != 0 || (flags & StaticEditorFlags.OccludeeStatic) == 0)
+            {
+                Undo.RecordObject(mr.gameObject, "Update StaticEditorFlags");
+                GameObjectUtility.SetStaticEditorFlags(mr.gameObject, (flags & ~StaticEditorFlags.BatchingStatic) | StaticEditorFlags.OccludeeStatic);
+            }
             EditorUtility.SetDirty(mf);
             EditorUtility.SetDirty(mr);
             return true;
@@ -420,9 +438,28 @@ namespace Aether.EditorTools
 
         private static void CreateOrReplaceAsset(UnityEngine.Object asset, string path)
         {
-            if (AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(path) != null)
+            UnityEngine.Object existing = AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(path);
+            if (existing != null && existing.GetType() == asset.GetType())
+            {
+                EditorUtility.CopySerialized(asset, existing);
+                EditorUtility.SetDirty(existing);
+                UnityEngine.Object.DestroyImmediate(asset);
+                return;
+            }
+            if (existing != null)
+            {
+                Debug.LogWarning($"[AetherTextureArrayBaker] Existing asset at '{path}' has mismatched type ({existing.GetType().Name} vs {asset.GetType().Name}); recreating.");
                 AssetDatabase.DeleteAsset(path);
+            }
             AssetDatabase.CreateAsset(asset, path);
+        }
+
+        private static string ComputeSceneNamespaceKey(UnityEngine.SceneManagement.Scene scene)
+        {
+            string scenePath = scene.IsValid() ? scene.path : string.Empty;
+            string guid = !string.IsNullOrEmpty(scenePath) ? AssetDatabase.AssetPathToGUID(scenePath) : string.Empty;
+            string basis = !string.IsNullOrEmpty(guid) ? guid : (scene.IsValid() && !string.IsNullOrEmpty(scene.name) ? scene.name : "UnsavedScene");
+            return ComputeStableHash8(basis);
         }
 
         private static string SanitizeFileName(string name)

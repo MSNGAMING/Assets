@@ -525,10 +525,14 @@ namespace Aether.EditorTools
             bool startsWithDigit = upper.Length > 1 && char.IsDigit(upper[0]);
             if (!startsWithDigit) return false;
 
-            bool isRoad = upper.Contains("ROAD") || upper.Contains("ASPHALT") || upper.Contains("PIT") || upper.Contains("TARMAC") || upper.Contains("RUNOFF") || upper.Contains("SURFACE");
+            bool isWall = upper.Contains("WALL") || upper.Contains("BARRIER") || upper.Contains("GUARDRAIL") ||
+                          upper.Contains("ARMCO") || upper.Contains("TYREWALL") || upper.Contains("TECPRO") ||
+                          upper.Contains("SAFER") || upper.Contains("CATCHFENCE");
+            bool isRoad = upper.Contains("ROAD") || upper.Contains("ASPHALT") || upper.Contains("PIT") ||
+                          upper.Contains("TARMAC") || upper.Contains("RUNOFF") || upper.Contains("SURFACE") ||
+                          (!isWall && upper.Contains("CONCRETE"));
             bool isKerb = upper.Contains("KERB") || upper.Contains("CURB");
             bool isGrass = upper.Contains("GRASS") || upper.Contains("SAND") || upper.Contains("GRAVEL") || upper.Contains("TURF") || upper.Contains("VERGE") || upper.Contains("ASTRO");
-            bool isWall = upper.Contains("WALL") || upper.Contains("BARRIER") || upper.Contains("CONCRETE") || upper.Contains("ARMCO") || upper.Contains("GUARDRAIL");
 
             if (!isRoad && !isKerb && !isGrass && !isWall)
                 return false;

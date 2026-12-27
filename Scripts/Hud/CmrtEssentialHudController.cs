@@ -157,6 +157,33 @@ namespace Aether.Hud
         private int lastTcStateKey = -1;
         private int lastErsModeKey = -1;
         private readonly int[] lastDotQuant = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+        private int lastClutchQuant = -1;
+        private int lastBrakeQuant = -1;
+        private int lastGasQuant = -1;
+        private int lastFfbQuant = -1;
+        private int lastFfbClipState = -1;
+        private int lastClutchCapState = -1;
+        private int lastBrakeCapState = -1;
+        private int lastGasCapState = -1;
+        private int lastDeltaBarQuant = -1;
+        private int lastDeltaFasterState = -1;
+        private readonly int[] lastSectorBarState = { -1, -1, -1 };
+
+        private void RefreshWeatherTempBadge()
+        {
+            if (vehiclePhysics == null || weatherTempBadgeText == null) return;
+            int airInt = Mathf.RoundToInt(vehiclePhysics.AmbientTemperatureC);
+            int trkInt = Mathf.RoundToInt(vehiclePhysics.TrackTemperatureC);
+            int wxKey = ((int)vehiclePhysics.WeatherPreset) * 100000 + (airInt + 50) * 100 + (trkInt + 50);
+            if (wxKey == lastWeatherTempKey) return;
+            lastWeatherTempKey = wxKey;
+            TrackWeatherPreset wx = vehiclePhysics.WeatherPreset;
+            string wxLabel = wx == TrackWeatherPreset.HeavyRainStorm ? "RAIN"
+                : (wx == TrackWeatherPreset.DampLightRain ? "DAMP" : "DRY");
+            weatherTempBadgeText.text = $"{wxLabel} • AIR {airInt}°C  TRK {trkInt}°C";
+            weatherTempBadgeText.color = wx == TrackWeatherPreset.HeavyRainStorm ? CmrtHudTheme.IndicatorBlue
+                : (wx == TrackWeatherPreset.DampLightRain ? CmrtHudTheme.LightGreen : CmrtHudTheme.TextGray);
+        }
 
         public void AssignReferences(AetherVehiclePhysics physics, MobileDriveInput input, LapTimer timer)
         {
@@ -302,12 +329,16 @@ namespace Aether.Hud
                 {
                     clutchCap = FindComp<Image>(cap, "Clutch_Cap");
                     clutchFill = FindComp<Image>(cap, "Clutch_Track/Clutch_Fill");
+                    if (clutchFill != null) clutchFill.rectTransform.sizeDelta = new Vector2(0f, 51f);
                     brakeCap = FindComp<Image>(cap, "Brake_Cap");
                     brakeFill = FindComp<Image>(cap, "Brake_Track/Brake_Fill");
+                    if (brakeFill != null) brakeFill.rectTransform.sizeDelta = new Vector2(0f, 51f);
                     gasCap = FindComp<Image>(cap, "Gas_Cap");
                     gasFill = FindComp<Image>(cap, "Gas_Track/Gas_Fill");
+                    if (gasFill != null) gasFill.rectTransform.sizeDelta = new Vector2(0f, 51f);
                     ffbCap = FindComp<Image>(cap, "Ffb_Cap");
                     ffbFill = FindComp<Image>(cap, "Ffb_Track/Ffb_Fill");
+                    if (ffbFill != null) ffbFill.rectTransform.sizeDelta = new Vector2(0f, 51f);
                     steerRingTrack = FindComp<CmrtArcGraphic>(cap, "SteerRingTrack");
                     steerRingMarker = FindComp<CmrtArcGraphic>(cap, "SteerRingMarker");
                 }
@@ -320,19 +351,7 @@ namespace Aether.Hud
                 tyreWidgetRoot = tyr as RectTransform;
                 compoundBadgeText = FindComp<Text>(tyr, "CompoundBadge");
                 weatherTempBadgeText = FindComp<Text>(tyr, "WeatherTempBadge");
-                int airInt = Mathf.RoundToInt(vehiclePhysics.AmbientTemperatureC);
-            int trkInt = Mathf.RoundToInt(vehiclePhysics.TrackTemperatureC);
-            int wxKey = ((int)vehiclePhysics.WeatherPreset) * 100000 + (airInt + 50) * 100 + (trkInt + 50);
-            if (weatherTempBadgeText != null && wxKey != lastWeatherTempKey)
-            {
-                lastWeatherTempKey = wxKey;
-                TrackWeatherPreset wx = vehiclePhysics.WeatherPreset;
-                string wxLabel = wx == TrackWeatherPreset.HeavyRainStorm ? "RAIN"
-                    : (wx == TrackWeatherPreset.DampLightRain ? "DAMP" : "DRY");
-                weatherTempBadgeText.text = $"{wxLabel} • AIR {airInt}°C  TRK {trkInt}°C";
-                weatherTempBadgeText.color = wx == TrackWeatherPreset.HeavyRainStorm ? CmrtHudTheme.IndicatorBlue
-                    : (wx == TrackWeatherPreset.DampLightRain ? CmrtHudTheme.LightGreen : CmrtHudTheme.TextGray);
-            }
+                RefreshWeatherTempBadge();
 
             for (int w = 0; w < 4; w++)
                 {
@@ -353,6 +372,7 @@ namespace Aether.Hud
             {
                 Transform fillT = del.Find("DeltaTrack/DeltaFill");
                 deltaFillRect = fillT as RectTransform;
+                if (deltaFillRect != null) deltaFillRect.sizeDelta = new Vector2(120f, 0f);
                 deltaFillImage = fillT != null ? fillT.GetComponent<Image>() : null;
                 deltaValueText = FindComp<Text>(del, "DeltaVal");
                 deltaSpeedText = FindComp<Text>(del, "DeltaSpd");
@@ -402,12 +422,6 @@ namespace Aether.Hud
         private void Update()
         {
             if (!uiBuilt) BuildHudIfNeeded(forceRebuild: false);
-            if (!tyreLayoutVerified && tyreWidgetRoot != null)
-            {
-                // Ensures enlarged readable monitor survives any older saved AetherHudLayoutPersister snapshot
-                UpgradeTyreWidgetLayoutIfCompact(tyreWidgetRoot);
-                tyreLayoutVerified = true;
-            }
             Rect targetSafe = applyMobileSafeArea ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height);
             if (targetSafe != lastSafeArea) ApplySafeArea();
 
@@ -416,6 +430,13 @@ namespace Aether.Hud
                 vehiclePhysics = FindAnyObjectByType<AetherVehiclePhysics>();
                 if (vehiclePhysics == null) return;
             }
+            if (!tyreLayoutVerified && tyreWidgetRoot != null)
+            {
+                // Ensures enlarged readable monitor survives any older saved AetherHudLayoutPersister snapshot
+                UpgradeTyreWidgetLayoutIfCompact(tyreWidgetRoot);
+                tyreLayoutVerified = true;
+            }
+            RefreshWeatherTempBadge();
             if (lapTimer == null) lapTimer = LapTimer.SelectBestLapTimer();
 
             float dt = Mathf.Clamp(Time.deltaTime, 0.0001f, 0.05f);
@@ -925,7 +946,8 @@ namespace Aether.Hud
             fillRt.anchorMin = new Vector2(0f, 0f);
             fillRt.anchorMax = new Vector2(1f, 0f);
             fillRt.pivot = new Vector2(0.5f, 0f);
-            fillRt.sizeDelta = new Vector2(0f, 0f);
+            fillRt.sizeDelta = new Vector2(0f, barH);
+            fillRt.localScale = new Vector3(1f, 0f, 1f);
             fillImg = fillRt.gameObject.AddComponent<Image>();
             fillImg.color = barColor;
             fillImg.raycastTarget = false;
@@ -939,26 +961,78 @@ namespace Aether.Hud
 
         private void UpdatePedals(in VehicleTelemetrySnapshot snap, float dt)
         {
-            const float barH = 51f;
             Color emptyCap = new Color(0f, 0f, 0f, 0.4f);
 
-            if (clutchFill != null) clutchFill.rectTransform.sizeDelta = new Vector2(0f, barH * Mathf.Clamp01(snap.Clutch));
-            if (clutchCap != null) clutchCap.color = snap.Clutch >= 0.98f ? CmrtHudTheme.Blue : emptyCap;
+            if (clutchFill != null)
+            {
+                float c01 = Mathf.Clamp01(snap.Clutch);
+                int cq = Mathf.RoundToInt(c01 * 200f);
+                if (cq != lastClutchQuant)
+                {
+                    lastClutchQuant = cq;
+                    clutchFill.rectTransform.localScale = new Vector3(1f, cq / 200f, 1f);
+                }
+                int cs = c01 >= 0.98f ? 1 : 0;
+                if (clutchCap != null && cs != lastClutchCapState)
+                {
+                    lastClutchCapState = cs;
+                    clutchCap.color = cs == 1 ? CmrtHudTheme.Blue : emptyCap;
+                }
+            }
 
-            if (brakeFill != null) brakeFill.rectTransform.sizeDelta = new Vector2(0f, barH * Mathf.Clamp01(snap.Brake));
-            if (brakeCap != null) brakeCap.color = snap.Brake >= 0.98f ? CmrtHudTheme.Red : emptyCap;
+            if (brakeFill != null)
+            {
+                float b01 = Mathf.Clamp01(snap.Brake);
+                int bq = Mathf.RoundToInt(b01 * 200f);
+                if (bq != lastBrakeQuant)
+                {
+                    lastBrakeQuant = bq;
+                    brakeFill.rectTransform.localScale = new Vector3(1f, bq / 200f, 1f);
+                }
+                int bs = b01 >= 0.98f ? 1 : 0;
+                if (brakeCap != null && bs != lastBrakeCapState)
+                {
+                    lastBrakeCapState = bs;
+                    brakeCap.color = bs == 1 ? CmrtHudTheme.Red : emptyCap;
+                }
+            }
 
-            gasFill.rectTransform.sizeDelta = new Vector2(0f, barH * Mathf.Clamp01(snap.Throttle));
-            if (gasCap != null) gasCap.color = snap.Throttle >= 0.98f ? CmrtHudTheme.Green : emptyCap;
+            float g01 = Mathf.Clamp01(snap.Throttle);
+            int gq = Mathf.RoundToInt(g01 * 200f);
+            if (gq != lastGasQuant)
+            {
+                lastGasQuant = gq;
+                gasFill.rectTransform.localScale = new Vector3(1f, gq / 200f, 1f);
+            }
+            int gs = g01 >= 0.98f ? 1 : 0;
+            if (gasCap != null && gs != lastGasCapState)
+            {
+                lastGasCapState = gs;
+                gasCap.color = gs == 1 ? CmrtHudTheme.Green : emptyCap;
+            }
 
             float ffbAbs = Mathf.Clamp01(Mathf.Abs(snap.NormalizedFfb));
-            bool ffbClip = ffbAbs >= 0.98f;
+            int ffbClip = ffbAbs >= 0.98f ? 1 : 0;
             if (ffbFill != null)
             {
-                ffbFill.rectTransform.sizeDelta = new Vector2(0f, barH * ffbAbs);
-                ffbFill.color = ffbClip ? CmrtHudTheme.Red : CmrtHudTheme.LightGray;
+                int fq = Mathf.RoundToInt(ffbAbs * 200f);
+                if (fq != lastFfbQuant)
+                {
+                    lastFfbQuant = fq;
+                    ffbFill.rectTransform.localScale = new Vector3(1f, fq / 200f, 1f);
+                }
+                if (ffbClip != lastFfbClipState)
+                {
+                    lastFfbClipState = ffbClip;
+                    ffbFill.color = ffbClip == 1 ? CmrtHudTheme.Red : CmrtHudTheme.LightGray;
+                    if (ffbCap != null) ffbCap.color = ffbClip == 1 ? CmrtHudTheme.Red : emptyCap;
+                }
             }
-            if (ffbCap != null) ffbCap.color = ffbClip ? CmrtHudTheme.Red : emptyCap;
+            else if (ffbCap != null && ffbClip != lastFfbClipState)
+            {
+                lastFfbClipState = ffbClip;
+                ffbCap.color = ffbClip == 1 ? CmrtHudTheme.Red : emptyCap;
+            }
 
             if (steerRingMarker != null)
             {
@@ -1005,20 +1079,7 @@ namespace Aether.Hud
             weatherTempBadgeText = CreateCrispText("WeatherTempBadge", root, "DRY • AIR 24° TRK 34°", CmrtHudTheme.ArchivoMediumFont, 10, TextAnchor.MiddleCenter, CmrtHudTheme.TextGray, 0f, -25f, TyreWidgetW, 15f);
 
             Sprite slipSprite = CmrtHudTheme.LoadSprite("slip");
-
-            int airInt = Mathf.RoundToInt(vehiclePhysics.AmbientTemperatureC);
-            int trkInt = Mathf.RoundToInt(vehiclePhysics.TrackTemperatureC);
-            int wxKey = ((int)vehiclePhysics.WeatherPreset) * 100000 + (airInt + 50) * 100 + (trkInt + 50);
-            if (weatherTempBadgeText != null && wxKey != lastWeatherTempKey)
-            {
-                lastWeatherTempKey = wxKey;
-                TrackWeatherPreset wx = vehiclePhysics.WeatherPreset;
-                string wxLabel = wx == TrackWeatherPreset.HeavyRainStorm ? "RAIN"
-                    : (wx == TrackWeatherPreset.DampLightRain ? "DAMP" : "DRY");
-                weatherTempBadgeText.text = $"{wxLabel} • AIR {airInt}°C  TRK {trkInt}°C";
-                weatherTempBadgeText.color = wx == TrackWeatherPreset.HeavyRainStorm ? CmrtHudTheme.IndicatorBlue
-                    : (wx == TrackWeatherPreset.DampLightRain ? CmrtHudTheme.LightGreen : CmrtHudTheme.TextGray);
-            }
+            RefreshWeatherTempBadge();
 
             for (int w = 0; w < 4; w++)
             {
@@ -1092,20 +1153,7 @@ namespace Aether.Hud
                 weatherTempBadgeText = CreateCrispText("WeatherTempBadge", root, "DRY • AIR 24° TRK 34°", CmrtHudTheme.ArchivoMediumFont, 10, TextAnchor.MiddleCenter, CmrtHudTheme.TextGray, 0f, -25f, TyreWidgetW, 15f);
             else
                 ApplyCrispRect(weatherTempBadgeText, 0f, -25f, TyreWidgetW, 15f, 10);
-
-            int airInt = Mathf.RoundToInt(vehiclePhysics.AmbientTemperatureC);
-            int trkInt = Mathf.RoundToInt(vehiclePhysics.TrackTemperatureC);
-            int wxKey = ((int)vehiclePhysics.WeatherPreset) * 100000 + (airInt + 50) * 100 + (trkInt + 50);
-            if (weatherTempBadgeText != null && wxKey != lastWeatherTempKey)
-            {
-                lastWeatherTempKey = wxKey;
-                TrackWeatherPreset wx = vehiclePhysics.WeatherPreset;
-                string wxLabel = wx == TrackWeatherPreset.HeavyRainStorm ? "RAIN"
-                    : (wx == TrackWeatherPreset.DampLightRain ? "DAMP" : "DRY");
-                weatherTempBadgeText.text = $"{wxLabel} • AIR {airInt}°C  TRK {trkInt}°C";
-                weatherTempBadgeText.color = wx == TrackWeatherPreset.HeavyRainStorm ? CmrtHudTheme.IndicatorBlue
-                    : (wx == TrackWeatherPreset.DampLightRain ? CmrtHudTheme.LightGreen : CmrtHudTheme.TextGray);
-            }
+            RefreshWeatherTempBadge();
 
             for (int w = 0; w < 4; w++)
             {
@@ -1293,7 +1341,8 @@ namespace Aether.Hud
             deltaFillRect.anchorMin = new Vector2(0.5f, 0f);
             deltaFillRect.anchorMax = new Vector2(0.5f, 1f);
             deltaFillRect.pivot = new Vector2(0.5f, 0.5f);
-            deltaFillRect.sizeDelta = new Vector2(0f, 0f);
+            deltaFillRect.sizeDelta = new Vector2(120f, 0f);
+            deltaFillRect.localScale = new Vector3(0f, 1f, 1f);
             deltaFillImage = deltaFillRect.gameObject.AddComponent<Image>();
             deltaFillImage.color = CmrtHudTheme.Green;
             deltaFillImage.raycastTarget = false;
@@ -1320,10 +1369,12 @@ namespace Aether.Hud
                     lastDeltaValid = false;
                     lastDeltaMs = int.MinValue;
                     lastDeltaKph = int.MinValue;
+                    lastDeltaBarQuant = -1;
+                    lastDeltaFasterState = -1;
                     deltaValueText.text = "--.---";
                     deltaValueText.color = CmrtHudTheme.TextGray;
                     if (deltaSpeedText != null) deltaSpeedText.text = string.Empty;
-                    if (deltaFillRect != null) deltaFillRect.sizeDelta = Vector2.zero;
+                    if (deltaFillRect != null) deltaFillRect.localScale = new Vector3(0f, 1f, 1f);
                 }
                 return;
             }
@@ -1331,6 +1382,7 @@ namespace Aether.Hud
             lastDeltaValid = true;
             float delta = lapTimer.LiveDeltaSeconds;
             bool faster = delta <= 0f;
+            int fasterKey = faster ? 1 : 0;
             Color c = faster ? CmrtHudTheme.Green : CmrtHudTheme.DeltaRed;
 
             int deltaMs = Mathf.RoundToInt(delta * 1000f);
@@ -1339,15 +1391,28 @@ namespace Aether.Hud
                 lastDeltaMs = deltaMs;
                 deltaValueText.text = string.Format(CultureInfo.InvariantCulture, "{0:+0.000;-0.000;+0.000}", delta);
             }
-            deltaValueText.color = c;
 
-            if (deltaFillRect != null && deltaFillImage != null)
+            if (fasterKey != lastDeltaFasterState)
+            {
+                lastDeltaFasterState = fasterKey;
+                deltaValueText.color = c;
+                if (deltaFillRect != null)
+                {
+                    deltaFillRect.pivot = new Vector2(faster ? 1f : 0f, 0.5f);
+                    deltaFillRect.anchoredPosition = Vector2.zero;
+                }
+                if (deltaFillImage != null) deltaFillImage.color = c;
+            }
+
+            if (deltaFillRect != null)
             {
                 float norm = Mathf.Clamp(Mathf.Abs(delta) / 2.0f, 0f, 1f);
-                deltaFillRect.pivot = new Vector2(faster ? 1f : 0f, 0.5f);
-                deltaFillRect.anchoredPosition = Vector2.zero;
-                deltaFillRect.sizeDelta = new Vector2(120f * norm, 0f);
-                deltaFillImage.color = c;
+                int q = Mathf.RoundToInt(norm * 200f);
+                if (q != lastDeltaBarQuant)
+                {
+                    lastDeltaBarQuant = q;
+                    deltaFillRect.localScale = new Vector3(q / 200f, 1f, 1f);
+                }
             }
 
             int spdDeltaInt = Mathf.RoundToInt(lapTimer.LiveSpeedDeltaKph);
@@ -1435,9 +1500,14 @@ namespace Aether.Hud
                 if (cur > 0.01f)
                 {
                     SectorSplitStatus status = lapTimer.GetSectorStatus(s);
+                    int barKey = 10 + (int)status;
                     Color secCol = status == SectorSplitStatus.Purple ? CmrtHudTheme.Purple :
                                    status == SectorSplitStatus.Green ? CmrtHudTheme.Green : CmrtHudTheme.Yellow;
-                    if (sectorBarImages[s] != null) sectorBarImages[s].color = secCol;
+                    if (sectorBarImages[s] != null && barKey != lastSectorBarState[s])
+                    {
+                        lastSectorBarState[s] = barKey;
+                        sectorBarImages[s].color = secCol;
+                    }
                     int secTenths = Mathf.RoundToInt(cur * 10f);
                     if (sectorTimeTexts[s] != null && secTenths != lastSectorMs[s])
                     {
@@ -1448,11 +1518,12 @@ namespace Aether.Hud
                 }
                 else
                 {
-                    if (sectorBarImages[s] != null)
+                    bool isActiveSec = lapTimer.RaceStarted && lapTimer.CurrentSector == s;
+                    int barKey = isActiveSec ? 1 : 0;
+                    if (sectorBarImages[s] != null && barKey != lastSectorBarState[s])
                     {
-                        sectorBarImages[s].color = (lapTimer.RaceStarted && lapTimer.CurrentSector == s)
-                            ? CmrtHudTheme.LightGreen
-                            : CmrtHudTheme.Gray;
+                        lastSectorBarState[s] = barKey;
+                        sectorBarImages[s].color = isActiveSec ? CmrtHudTheme.LightGreen : CmrtHudTheme.Gray;
                     }
                     if (lastSectorMs[s] != -1 && sectorTimeTexts[s] != null)
                     {

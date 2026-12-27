@@ -59,6 +59,12 @@ namespace Aether.Driving
             public float OrigGlossiness;
         }
 
+        private struct TrackRendererBackup
+        {
+            public Renderer Rend;
+            public Material[] SharedOrig;
+        }
+
         private struct LensDrop
         {
             public Image Img;
@@ -84,6 +90,7 @@ namespace Aether.Driving
         private static readonly int SkyExposureId = Shader.PropertyToID("_Exposure");
 
         private readonly List<TrackMatBackup> trackMaterials = new List<TrackMatBackup>(32);
+        private readonly List<TrackRendererBackup> trackRendererBackups = new List<TrackRendererBackup>(32);
         private readonly ParticleSystem[] wheelSprayEmitters = new ParticleSystem[4];
         private ParticleSystem diffuserSprayEmitter;
         private ParticleSystem fallingRainEmitter;
@@ -161,8 +168,8 @@ namespace Aether.Driving
 
         private void OnDestroy()
         {
-            // Restore original track materials on exit so Editor assets are never dirtied
-            RestoreTrackMaterials();
+            // Restore original track sharedMaterials and destroy runtime clones so nothing leaks or dirties Editor assets
+            RestoreTrackMaterials(destroyClones: true);
             for (int i = 0; i < suppressedUnlitMaterialInstances.Count; i++)
             {
                 if (suppressedUnlitMaterialInstances[i] != null)
@@ -385,7 +392,10 @@ namespace Aether.Driving
                 }
                 if (!hasLegacyTrackMat) continue;
 
+                Material[] origShared = new Material[shared.Length];
+                System.Array.Copy(shared, origShared, shared.Length);
                 Material[] mats = r.materials;
+                trackRendererBackups.Add(new TrackRendererBackup { Rend = r, SharedOrig = origShared });
                 for (int m = 0; m < mats.Length; m++)
                 {
                     Material mat = mats[m];
@@ -411,7 +421,7 @@ namespace Aether.Driving
             }
         }
 
-        private void RestoreTrackMaterials()
+        private void RestoreTrackMaterials(bool destroyClones = false)
         {
             Shader.SetGlobalFloat(GlobalTrackWetnessId, 0f);
             Shader.SetGlobalFloat(GlobalRainIntensityId, 0f);
@@ -423,6 +433,23 @@ namespace Aether.Driving
                 if (b.HasColor) b.Mat.SetColor(ColorId, b.OrigColor);
                 if (b.HasSmoothness) b.Mat.SetFloat(SmoothnessId, b.OrigSmoothness);
                 if (b.HasGlossiness) b.Mat.SetFloat(GlossinessId, b.OrigGlossiness);
+            }
+
+            if (destroyClones)
+            {
+                for (int i = 0; i < trackRendererBackups.Count; i++)
+                {
+                    TrackRendererBackup rb = trackRendererBackups[i];
+                    if (rb.Rend != null && rb.SharedOrig != null)
+                        rb.Rend.sharedMaterials = rb.SharedOrig;
+                }
+                for (int i = 0; i < trackMaterials.Count; i++)
+                {
+                    if (trackMaterials[i].Mat != null)
+                        Destroy(trackMaterials[i].Mat);
+                }
+                trackRendererBackups.Clear();
+                trackMaterials.Clear();
             }
         }
 
@@ -511,20 +538,37 @@ namespace Aether.Driving
             lensDropTex = CreateLensDropletTexture(128);
             lensDropSprite = Sprite.Create(lensDropTex, new Rect(0, 0, lensDropTex.width, lensDropTex.height), new Vector2(0.5f, 0.5f), 100f);
 
-            Shader volShader = Shader.Find("Aether/VolumetricVFX_URP");
+            Shader volShader = Resources.Load<Shader>("W17_Shaders/Aether_VolumetricVFX_URP");
+            if (volShader == null) volShader = Shader.Find("Aether/VolumetricVFX_URP");
             Shader partShader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
             if (partShader == null) partShader = Shader.Find("Particles/Standard Unlit");
             if (partShader == null) partShader = Shader.Find("Sprites/Default");
 
-            sprayMat = new Material(volShader != null ? volShader : partShader);
-            ConfigureTransparentParticleMat(sprayMat, volumetricMistTex);
-            if (sprayMat.HasProperty("_WrapLight")) sprayMat.SetFloat("_WrapLight", 0.78f);
-            if (sprayMat.HasProperty("_ForwardScatter")) sprayMat.SetFloat("_ForwardScatter", 0.85f);
-            if (sprayMat.HasProperty("_NearFadeDist")) sprayMat.SetFloat("_NearFadeDist", 1.55f);
-            if (sprayMat.HasProperty("_CurlSpeed")) sprayMat.SetFloat("_CurlSpeed", 0.65f);
+            Shader spraySh = volShader != null ? volShader : partShader;
+            if (spraySh != null)
+            {
+                sprayMat = new Material(spraySh);
+                ConfigureTransparentParticleMat(sprayMat, volumetricMistTex);
+                if (sprayMat.HasProperty("_WrapLight")) sprayMat.SetFloat("_WrapLight", 0.78f);
+                if (sprayMat.HasProperty("_ForwardScatter")) sprayMat.SetFloat("_ForwardScatter", 0.85f);
+                if (sprayMat.HasProperty("_NearFadeDist")) sprayMat.SetFloat("_NearFadeDist", 1.55f);
+                if (sprayMat.HasProperty("_CurlSpeed")) sprayMat.SetFloat("_CurlSpeed", 0.65f);
+            }
+            else
+            {
+                Debug.LogWarning("[W17WeatherVisualController] No particle shader found for sprayMat.");
+            }
 
-            rainMat = new Material(partShader);
-            ConfigureTransparentParticleMat(rainMat, rainStreakTex);
+            Shader rainSh = partShader != null ? partShader : volShader;
+            if (rainSh != null)
+            {
+                rainMat = new Material(rainSh);
+                ConfigureTransparentParticleMat(rainMat, rainStreakTex);
+            }
+            else
+            {
+                Debug.LogWarning("[W17WeatherVisualController] No particle shader found for rainMat.");
+            }
         }
 
         private static void ConfigureTransparentParticleMat(Material mat, Texture2D tex)

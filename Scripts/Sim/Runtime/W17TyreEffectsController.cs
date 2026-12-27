@@ -251,10 +251,16 @@ namespace Aether.Sim
         private void BuildSmokeEmitters()
         {
             softSmokeTex = CreateVolumetricSmokeTexture(256);
-            Shader sh = Shader.Find("Aether/VolumetricVFX_URP");
+            Shader sh = Resources.Load<Shader>("W17_Shaders/Aether_VolumetricVFX_URP");
+            if (sh == null) sh = Shader.Find("Aether/VolumetricVFX_URP");
             if (sh == null) sh = Shader.Find("Universal Render Pipeline/Particles/Unlit");
             if (sh == null) sh = Shader.Find("Particles/Standard Unlit");
             if (sh == null) sh = Shader.Find("Sprites/Default");
+            if (sh == null)
+            {
+                Debug.LogWarning("[W17TyreEffectsController] No particle shader available for tyre smoke; skipping smoke emitters.");
+                return;
+            }
             smokeMat = new Material(sh) { mainTexture = softSmokeTex };
             if (smokeMat.HasProperty("_BaseMap")) smokeMat.SetTexture("_BaseMap", softSmokeTex);
             if (smokeMat.HasProperty("_BaseColor")) smokeMat.SetColor("_BaseColor", Color.white);
@@ -374,6 +380,12 @@ namespace Aether.Sim
             skidTex = CreateFeatheredSkidTexture(64);
             Shader sh = Shader.Find("Sprites/Default");
             if (sh == null) sh = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+            if (sh == null) sh = Resources.Load<Shader>("W17_Shaders/Aether_VolumetricVFX_URP");
+            if (sh == null)
+            {
+                Debug.LogWarning("[W17TyreEffectsController] No shader available for skidmarks; skipping skid material.");
+                return;
+            }
             skidMat = new Material(sh) { mainTexture = skidTex };
             if (skidMat.HasProperty("_BaseMap")) skidMat.SetTexture("_BaseMap", skidTex);
             mr.sharedMaterial = skidMat;

@@ -126,27 +126,43 @@ namespace Aether.EditorTools
             rb.interpolation = RigidbodyInterpolation.Interpolate;
             rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
 
+            GameObject sysRoot = GameObject.Find("W17_SceneSystems");
+            if (sysRoot == null)
+            {
+                sysRoot = new GameObject("W17_SceneSystems");
+                Undo.RegisterCreatedObjectUndo(sysRoot, "Create W17_SceneSystems");
+            }
+
             AetherVehiclePhysics physics = EnsureComponent<AetherVehiclePhysics>(carRoot);
             MobileDriveInput mobileInput = EnsureComponent<MobileDriveInput>(carRoot);
-            W17MobilePerformanceManager perfMgr = EnsureComponent<W17MobilePerformanceManager>(carRoot);
-            W17CarVisualEffects visualFx = EnsureComponent<W17CarVisualEffects>(carRoot);
-            W17TyreEffectsController tyreFx = EnsureComponent<W17TyreEffectsController>(carRoot);
-            W17AudioTelemetryBridge audioBridge = EnsureComponent<W17AudioTelemetryBridge>(carRoot);
-            W17SimTelemetryDebugger simDebugger = EnsureComponent<W17SimTelemetryDebugger>(carRoot);
-            W17RuntimePerfHud perfHud = EnsureComponent<W17RuntimePerfHud>(carRoot);
-            W17WeatherVisualController weatherCtrl = EnsureComponent<W17WeatherVisualController>(carRoot);
-            W17PauseAndPitSetupUI pauseAndPitUi = EnsureComponent<W17PauseAndPitSetupUI>(carRoot);
-            W17MultiHudManager multiHud = EnsureComponent<W17MultiHudManager>(carRoot);
+            W17MobilePerformanceManager perfMgr = EnsureComponent<W17MobilePerformanceManager>(sysRoot);
+            W17CarVisualEffects visualFx = EnsureComponent<W17CarVisualEffects>(sysRoot);
+            visualFx.AutoWireFromCarHierarchy(physics);
+            EditorUtility.SetDirty(visualFx);
+            W17TyreEffectsController tyreFx = EnsureComponent<W17TyreEffectsController>(sysRoot);
+            tyreFx.AssignVehicle(physics);
+            EditorUtility.SetDirty(tyreFx);
+            W17AudioTelemetryBridge audioBridge = EnsureComponent<W17AudioTelemetryBridge>(sysRoot);
+            audioBridge.AssignVehicle(physics);
+            EditorUtility.SetDirty(audioBridge);
+            W17SimTelemetryDebugger simDebugger = EnsureComponent<W17SimTelemetryDebugger>(sysRoot);
+            simDebugger.AssignVehicle(physics);
+            EditorUtility.SetDirty(simDebugger);
+            W17RuntimePerfHud perfHud = EnsureComponent<W17RuntimePerfHud>(sysRoot);
+            W17WeatherVisualController weatherCtrl = EnsureComponent<W17WeatherVisualController>(sysRoot);
+            W17PauseAndPitSetupUI pauseAndPitUi = EnsureComponent<W17PauseAndPitSetupUI>(sysRoot);
+            W17MultiHudManager multiHud = EnsureComponent<W17MultiHudManager>(sysRoot);
+            multiHud.AssignVehicle(physics);
             EditorUtility.SetDirty(multiHud);
-            W17TrackLimitsMonitor trackLimits = EnsureComponent<W17TrackLimitsMonitor>(carRoot);
-            W17MobileHapticsController mobileHaptics = EnsureComponent<W17MobileHapticsController>(carRoot);
-            W17BoostButtonController boostBtn = EnsureComponent<W17BoostButtonController>(carRoot);
+            W17TrackLimitsMonitor trackLimits = EnsureComponent<W17TrackLimitsMonitor>(sysRoot);
+            W17MobileHapticsController mobileHaptics = EnsureComponent<W17MobileHapticsController>(sysRoot);
+            W17BoostButtonController boostBtn = EnsureComponent<W17BoostButtonController>(sysRoot);
             boostBtn.AssignVehicle(physics);
             EditorUtility.SetDirty(boostBtn);
-            Aether.Hud.W17CmrtTrackMapWidget trackMapWidget = EnsureComponent<Aether.Hud.W17CmrtTrackMapWidget>(carRoot);
+            Aether.Hud.W17CmrtTrackMapWidget trackMapWidget = EnsureComponent<Aether.Hud.W17CmrtTrackMapWidget>(sysRoot);
             trackMapWidget.AssignVehicle(physics);
             EditorUtility.SetDirty(trackMapWidget);
-            W17RealTimeMirrorsController mirrorsCtrl = EnsureComponent<W17RealTimeMirrorsController>(carRoot);
+            W17RealTimeMirrorsController mirrorsCtrl = EnsureComponent<W17RealTimeMirrorsController>(sysRoot);
             mirrorsCtrl.AutoWireFromCarHierarchy(carRoot.transform);
             EditorUtility.SetDirty(mirrorsCtrl);
             EditorUtility.SetDirty(trackLimits);
@@ -1241,6 +1257,17 @@ namespace Aether.EditorTools
                     string n = t.name.Trim();
                     string parentN = t.parent != null ? t.parent.name.Trim() : string.Empty;
 
+                    // Always strip BatchingStatic from all track MeshRenderers (prevents Unity 6 URP/DX12 UInt32 vertex explosion on Play!)
+                    if (t.GetComponent<MeshRenderer>() != null)
+                    {
+                        StaticEditorFlags flags = GameObjectUtility.GetStaticEditorFlags(t.gameObject);
+                        if ((flags & StaticEditorFlags.BatchingStatic) != 0)
+                        {
+                            Undo.RecordObject(t.gameObject, "Strip BatchingStatic");
+                            GameObjectUtility.SetStaticEditorFlags(t.gameObject, flags & ~StaticEditorFlags.BatchingStatic);
+                        }
+                    }
+
                     bool isSurface =
                         n.IndexOf("main_asphalt", StringComparison.OrdinalIgnoreCase) >= 0 ||
                         n.IndexOf("runoff_asphalt", StringComparison.OrdinalIgnoreCase) >= 0 ||
@@ -1249,10 +1276,13 @@ namespace Aether.EditorTools
                         n.IndexOf("kerb", StringComparison.OrdinalIgnoreCase) >= 0 ||
                         parentN.Equals("Surfaces", StringComparison.OrdinalIgnoreCase);
 
-                    if (isSurface && t.GetComponent<MeshFilter>() != null)
+                    MeshFilter nodeMf = t.GetComponent<MeshFilter>();
+                    if (isSurface && nodeMf != null)
                     {
                         if (layerSurface >= 0) t.gameObject.layer = layerSurface;
                         MeshCollider mc = EnsureComponent<MeshCollider>(t.gameObject);
+                        if (mc.sharedMesh == null && nodeMf.sharedMesh != null) mc.sharedMesh = nodeMf.sharedMesh;
+                        mc.enabled = true;
                         mc.convex = false;
                         surfaceCount++;
                         continue;
@@ -1262,24 +1292,16 @@ namespace Aether.EditorTools
                         n.IndexOf("track_barriers", StringComparison.OrdinalIgnoreCase) >= 0 ||
                         parentN.Equals("Colliders_Barriers", StringComparison.OrdinalIgnoreCase);
 
-                    if (isBarrier && t.GetComponent<MeshFilter>() != null)
+                    if (isBarrier && nodeMf != null)
                     {
                         if (layerBarrier >= 0) t.gameObject.layer = layerBarrier;
                         MeshCollider mc = EnsureComponent<MeshCollider>(t.gameObject);
+                        if (mc.sharedMesh == null && nodeMf.sharedMesh != null) mc.sharedMesh = nodeMf.sharedMesh;
+                        mc.enabled = true;
                         mc.convex = false;
                         mc.sharedMaterial = barrierMat;
                         barrierCount++;
                         continue;
-                    }
-
-                    // Always strip BatchingStatic from all track MeshRenderers (prevents Unity 6 URP/DX12 UInt32 tree/foliage vertex explosion on Play!)
-                    if (t.GetComponent<MeshRenderer>() != null)
-                    {
-                        StaticEditorFlags flags = GameObjectUtility.GetStaticEditorFlags(t.gameObject);
-                        if ((flags & StaticEditorFlags.BatchingStatic) != 0)
-                        {
-                            GameObjectUtility.SetStaticEditorFlags(t.gameObject, flags & ~StaticEditorFlags.BatchingStatic);
-                        }
                     }
 
                     if (parentN.Equals("Visuals_NoCollider", StringComparison.OrdinalIgnoreCase))

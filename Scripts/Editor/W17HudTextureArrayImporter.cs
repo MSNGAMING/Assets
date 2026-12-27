@@ -83,7 +83,12 @@ namespace Aether.EditorTools
             if (settings.wrapMode != TextureWrapMode.Clamp) { settings.wrapMode = TextureWrapMode.Clamp; changed = true; }
             if (settings.filterMode != FilterMode.Bilinear) { settings.filterMode = FilterMode.Bilinear; changed = true; }
             if (settings.readable) { settings.readable = false; changed = true; }
-            if (settings.readable) { settings.readable = false; changed = true; }
+
+            int sliceCount = cols * rows;
+            if (sliceCount > 256)
+            {
+                Debug.LogWarning($"[W17HudTextureArrayImporter] '{importer.assetPath}' has {sliceCount} slices (>256 GLES 3.0 minimum GL_MAX_ARRAY_TEXTURE_LAYERS). Split or decimate to <=256 slices for broad mobile compatibility.");
+            }
 
             if (changed)
                 importer.SetTextureSettings(settings);
@@ -99,10 +104,10 @@ namespace Aether.EditorTools
                 changed = true;
             }
 
-            // Cap mobile Texture2DArray size at 4096px (GLES 3.0 / mid-tier Android safe ceiling; halves/quarters VRAM vs 8192).
+            // Cap Texture2DArray size at 4096px (GLES 3.0 / mid-tier Android safe ceiling; avoids 127+ MiB Standalone DXT5@8K bloat).
             changed |= SetPlatformSettings(importer, "Android", 4096, TextureImporterFormat.ASTC_6x6);
             changed |= SetPlatformSettings(importer, "iPhone", 4096, TextureImporterFormat.ASTC_6x6);
-            changed |= SetPlatformSettings(importer, "Standalone", 8192, TextureImporterFormat.DXT5);
+            changed |= SetPlatformSettings(importer, "Standalone", 4096, TextureImporterFormat.DXT5);
             return changed;
         }
 

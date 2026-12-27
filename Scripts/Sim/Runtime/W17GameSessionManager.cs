@@ -554,6 +554,24 @@ namespace Aether.Driving
 
             if (existing != null)
             {
+                GameObject sysRoot = GameObject.Find("W17_SceneSystems") ?? gameObject;
+                Transform oldRoot = existing.transform;
+                foreach (Camera cam in existing.GetComponentsInChildren<Camera>(true))
+                {
+                    if (cam.name.IndexOf("Mirror", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                    cam.transform.SetParent(sysRoot.transform, true);
+                }
+                foreach (AudioListener listener in existing.GetComponentsInChildren<AudioListener>(true))
+                {
+                    if (listener.transform.IsChildOf(oldRoot))
+                        listener.transform.SetParent(sysRoot.transform, true);
+                }
+                foreach (ReflectionProbe probe in existing.GetComponentsInChildren<ReflectionProbe>(true))
+                {
+                    if (probe.transform.IsChildOf(oldRoot))
+                        probe.transform.SetParent(sysRoot.transform, true);
+                }
+
                 existing.gameObject.SetActive(false);
                 Destroy(existing.gameObject);
             }

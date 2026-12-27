@@ -82,7 +82,14 @@ namespace Aether.EditorTools
             // 3. Second pass: inspect EVERY MeshRenderer in the active scene!
             // If a track/car mesh still uses read-only embedded FBX materials (which cannot be edited in-place),
             // clone them into real editable URP/Lit .mat files in Assets/W17_ExtractedMaterials/ and assign them!
-            const string extractDir = "Assets/W17_ExtractedMaterials";
+            string activeScenePath = UnityEngine.SceneManagement.SceneManager.GetActiveScene().path;
+            string sceneGuid = !string.IsNullOrEmpty(activeScenePath) ? AssetDatabase.AssetPathToGUID(activeScenePath) : string.Empty;
+            string sceneNs = string.IsNullOrEmpty(sceneGuid)
+                ? SanitizeFileName(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name)
+                : sceneGuid.Substring(0, System.Math.Min(8, sceneGuid.Length));
+            if (string.IsNullOrEmpty(sceneNs)) sceneNs = "DefaultScene";
+            string extractDir = $"Assets/W17_ExtractedMaterials/{sceneNs}";
+            EnsureFolder("Assets/W17_ExtractedMaterials");
             EnsureFolder(extractDir);
             var clonedCache = new Dictionary<Material, Material>();
 
@@ -455,6 +462,14 @@ namespace Aether.EditorTools
 
         private static bool CombineSingleMeshRenderer(MeshFilter mf, MeshRenderer mr, Shader arrayShader, int sliceRes)
         {
+            // W17/PBR_MultiMatArray populates _SliceColors/_SlicePbr/_SliceST via Material.SetVectorArray,
+            // which Unity does NOT serialize to .mat files (combined meshes turn pitch black/invisible after reload/build).
+            Debug.LogWarning($"[W17MaterialArrayCombiner] Skipping '{mf.gameObject.name}': W17/PBR_MultiMatArray SetVectorArray metadata is not serialized by Unity. Use AetherTextureArrayBaker + Aether/TrackSurface_URP instead.");
+            return false;
+        }
+
+        private static bool CombineSingleMeshRenderer_LegacyDisabled(MeshFilter mf, MeshRenderer mr, Shader arrayShader, int sliceRes)
+        {
             Mesh srcMesh = mf.sharedMesh;
             Material[] srcMats = mr.sharedMaterials;
             int subCount = srcMesh.subMeshCount;
@@ -642,6 +657,12 @@ namespace Aether.EditorTools
 
             // Hardware block-compress with full mipmap chain on CPU so SetPixelData + Apply() serializes valid compressed bytes
             EditorUtility.CompressTexture(tmp, targetFormat, TextureCompressionQuality.Normal);
+            if (tmp.format != targetFormat)
+            {
+                Debug.LogWarning($"[W17MaterialArrayCombiner] Compression to {targetFormat} produced {tmp.format}; skipping slice {sliceIndex} to prevent corrupt Texture2DArray bytes.");
+                Object.DestroyImmediate(tmp);
+                return;
+            }
 
             int mipCount = Mathf.Min(tmp.mipmapCount, dstArray.mipmapCount);
             for (int m = 0; m < mipCount; m++)
@@ -754,8 +775,19 @@ namespace Aether.EditorTools
 
         private static void SaveOrReplaceAsset(Object asset, string path)
         {
-            if (AssetDatabase.LoadAssetAtPath<Object>(path) != null)
+            Object existing = AssetDatabase.LoadAssetAtPath<Object>(path);
+            if (existing != null && existing.GetType() == asset.GetType())
+            {
+                EditorUtility.CopySerialized(asset, existing);
+                EditorUtility.SetDirty(existing);
+                Object.DestroyImmediate(asset);
+                return;
+            }
+            if (existing != null)
+            {
+                Debug.LogWarning($"[W17MaterialArrayCombiner] Existing asset at '{path}' has mismatched type ({existing.GetType().Name} vs {asset.GetType().Name}); recreating.");
                 AssetDatabase.DeleteAsset(path);
+            }
             AssetDatabase.CreateAsset(asset, path);
         }
 
