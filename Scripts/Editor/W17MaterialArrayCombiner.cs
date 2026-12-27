@@ -381,6 +381,12 @@ namespace Aether.EditorTools
                     maxSize = 512;
 
                 bool changed = false;
+                if (isNormal)
+                {
+                    if (ti.textureType != TextureImporterType.NormalMap) { ti.textureType = TextureImporterType.NormalMap; changed = true; }
+                    if (ti.sRGBTexture) { ti.sRGBTexture = false; changed = true; }
+                }
+                if (ti.isReadable) { ti.isReadable = false; changed = true; }
                 if (!ti.mipmapEnabled) { ti.mipmapEnabled = true; changed = true; }
                 if (!ti.streamingMipmaps) { ti.streamingMipmaps = true; changed = true; }
                 FilterMode desiredFilter = isHero ? FilterMode.Trilinear : FilterMode.Bilinear;
@@ -389,17 +395,33 @@ namespace Aether.EditorTools
                 if (ti.anisoLevel != desiredAniso) { ti.anisoLevel = desiredAniso; changed = true; }
                 if (ti.maxTextureSize > maxSize) { ti.maxTextureSize = maxSize; changed = true; }
 
-                // Android & iOS ASTC hardware compression (4x4 for normal maps, 6x6 for albedo/roughness -> 9x less VRAM!)
-                TextureImporterFormat desiredFmt = isNormal ? TextureImporterFormat.ASTC_4x4 : TextureImporterFormat.ASTC_6x6;
+                TextureImporterFormat pcFmt = isNormal ? TextureImporterFormat.BC5 : TextureImporterFormat.BC7;
+                TextureImporterPlatformSettings pcPs = ti.GetPlatformTextureSettings("Standalone");
+                if (!pcPs.overridden || pcPs.format != pcFmt || pcPs.maxTextureSize != maxSize || pcPs.compressionQuality != 75)
+                {
+                    pcPs.name = "Standalone";
+                    pcPs.overridden = true;
+                    pcPs.maxTextureSize = maxSize;
+                    pcPs.format = pcFmt;
+                    pcPs.compressionQuality = 75;
+                    pcPs.textureCompression = TextureImporterCompression.Compressed;
+                    ti.SetPlatformTextureSettings(pcPs);
+                    changed = true;
+                }
+
+                // Android & iOS ASTC hardware compression (4x4 for normal maps & hero car, 6x6 for track albedo/roughness)
+                TextureImporterFormat desiredFmt = (isNormal || isHero) ? TextureImporterFormat.ASTC_4x4 : TextureImporterFormat.ASTC_6x6;
                 foreach (string plat in new[] { "Android", "iPhone" })
                 {
                     TextureImporterPlatformSettings ps = ti.GetPlatformTextureSettings(plat);
                     if (!ps.overridden || ps.format != desiredFmt || ps.maxTextureSize != maxSize || ps.compressionQuality != 75)
                     {
+                        ps.name = plat;
                         ps.overridden = true;
                         ps.maxTextureSize = maxSize;
                         ps.format = desiredFmt;
                         ps.compressionQuality = 75;
+                        ps.textureCompression = TextureImporterCompression.Compressed;
                         ti.SetPlatformTextureSettings(ps);
                         changed = true;
                     }
@@ -689,7 +711,10 @@ namespace Aether.EditorTools
             var outTans = hasTans ? new List<Vector4>(srcVerts.Length) : null;
             var outUv0 = new List<Vector2>(srcVerts.Length);
             var outUv2 = new List<Vector2>(srcVerts.Length);
-            var outTris = new List<int>(src.triangles.Length);
+            int totalIdxCap = 0;
+            for (int sc = 0; sc < src.subMeshCount; sc++)
+                totalIdxCap += (int)src.GetIndexCount(sc);
+            var outTris = new List<int>(totalIdxCap);
 
             for (int s = 0; s < subCount; s++)
             {

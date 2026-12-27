@@ -43,18 +43,23 @@ Shader "W17/PBR_MultiMatArray"
             float _W17TrackWetness;
             float _W17RainIntensity;
 
+            float W17Hash21(float2 p)
+            {
+                float3 p3 = frac(float3(p.xyx) * 0.1031);
+                p3 += dot(p3, p3.yzx + 33.33);
+                return frac((p3.x + p3.y) * p3.z);
+            }
+
             half W17ValueNoise2D(float2 p)
             {
                 float2 i = floor(p);
                 float2 f = frac(p);
                 f = f * f * (3.0 - 2.0 * f);
-                float4 h = frac(sin(float4(
-                    dot(i, float2(127.1, 311.7)),
-                    dot(i + float2(1.0, 0.0), float2(127.1, 311.7)),
-                    dot(i + float2(0.0, 1.0), float2(127.1, 311.7)),
-                    dot(i + float2(1.0, 1.0), float2(127.1, 311.7))
-                )) * 43758.5453);
-                return (half)lerp(lerp(h.x, h.y, f.x), lerp(h.z, h.w, f.x), f.y);
+                float h00 = W17Hash21(i);
+                float h10 = W17Hash21(i + float2(1.0, 0.0));
+                float h01 = W17Hash21(i + float2(0.0, 1.0));
+                float h11 = W17Hash21(i + float2(1.0, 1.0));
+                return (half)lerp(lerp(h00, h10, f.x), lerp(h01, h11, f.x), f.y);
             }
 
             half2 W17AsphaltAggregateNormal(float2 worldXZ, half fade)
@@ -73,8 +78,8 @@ Shader "W17/PBR_MultiMatArray"
             {
                 float2 cell = floor(uv);
                 float2 f = frac(uv) - 0.5;
-                float h1 = frac(sin(dot(cell, float2(127.1, 311.7))) * 43758.5453);
-                float h2 = frac(sin(dot(cell, float2(269.5, 183.3))) * 43758.5453);
+                float h1 = W17Hash21(cell);
+                float h2 = W17Hash21(cell + float2(19.19, 47.73));
                 float2 d = f - float2(h1 - 0.5, h2 - 0.5) * 0.45;
                 float dist = length(d) + 1e-4;
                 float phase = frac(time * 1.45 + h1 * 6.2831);
@@ -253,7 +258,7 @@ Shader "W17/PBR_MultiMatArray"
                 // Ambient SH + reflection probe / analytical storm-sky Fresnel reflection fallback
                 half3 ambient = SampleSH(N) * albedo.rgb * microAO * (1.0h - metallic * 0.5h);
                 half3 reflDir = reflect(-V, N);
-                half3 probeRefl = GlossyEnvironmentReflection(reflDir, IN.positionWS, perceptualRough, 1.0h);
+                half3 probeRefl = GlossyEnvironmentReflection(reflDir, IN.positionWS, perceptualRough, 1.0h, GetNormalizedScreenSpaceUV(IN.positionCS));
                 half3 skyZen = lerp(half3(0.11h, 0.28h, 0.64h), half3(0.14h, 0.18h, 0.24h), rain);
                 half3 skyHor = lerp(half3(0.68h, 0.79h, 0.92h), half3(0.50h, 0.56h, 0.64h), rain);
                 half3 anaSky = lerp(skyHor, skyZen, pow(max(saturate(reflDir.y), 1e-5h), 0.7h));
@@ -265,13 +270,14 @@ Shader "W17/PBR_MultiMatArray"
                     half dryFres = pow(max(1.0h - NdotV, 1e-5h), 4.2h) * 0.24h * (1.0h - wet * 0.65h);
                     half sunSheen = pow(max(saturate(dot(reflDir, L)), 1e-5h), 14.0h) * mainLight.shadowAttenuation;
                     half grainHash = W17ValueNoise2D(IN.positionWS.xz * 24.0);
-                    half glint = smoothstep(0.83h, 0.99h, grainHash) * pow(max((half)NdotH, 1e-5h), 24.0h) * (1.0h - rain * 0.70h) * detailFade;
+                    half glint = smoothstep(0.83h, 0.99h, grainHash) * pow(max((half)NdotH, 1e-5h), 24.0h) * (1.0h - rain * 0.70h) * detailFade * mainLight.shadowAttenuation;
                     finalRgb += (half3(0.42h, 0.52h, 0.68h) * 0.30h + mainLight.color * sunSheen * 0.45h) * dryFres + mainLight.color * glint * 0.50h;
                 }
                 if (puddle > 0.04h)
                 {
                     half pudFres = (0.08h + 0.92h * pow(max(1.0h - NdotV, 1e-5h), 3.2h)) * puddle * 0.82h;
-                    finalRgb = lerp(finalRgb, lerp(probeRefl, anaSky, 0.42h), saturate(pudFres));
+                    half3 pudCol = lerp(probeRefl, anaSky, 0.42h);
+                    finalRgb = lerp(finalRgb, pudCol, saturate(pudFres) * (0.45h + 0.55h * mainLight.shadowAttenuation));
                 }
                 finalRgb = MixFog(finalRgb, IN.fogFactor);
                 return half4(finalRgb, 1.0h);
@@ -294,6 +300,7 @@ Shader "W17/PBR_MultiMatArray"
             #pragma fragment ShadowFrag
             #pragma shader_feature_local_fragment _ALPHATEST_ON
             #pragma multi_compile_instancing
+            #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
 
@@ -329,6 +336,7 @@ Shader "W17/PBR_MultiMatArray"
             };
 
             float3 _LightDirection;
+            float3 _LightPosition;
 
             Varyings ShadowVert(Attributes IN)
             {
@@ -340,7 +348,12 @@ Shader "W17/PBR_MultiMatArray"
                 OUT.uv = IN.uv0 * _SliceST[idx].xy + _SliceST[idx].zw;
                 float3 posWS = TransformObjectToWorld(IN.positionOS.xyz);
                 float3 normWS = TransformObjectToWorldNormal(IN.normalOS);
-                float4 positionCS = TransformWorldToHClip(ApplyShadowBias(posWS, normWS, _LightDirection));
+                #if _CASTING_PUNCTUAL_LIGHT_SHADOW
+                    float3 lightDirWS = normalize(_LightPosition - posWS);
+                #else
+                    float3 lightDirWS = _LightDirection;
+                #endif
+                float4 positionCS = TransformWorldToHClip(ApplyShadowBias(posWS, normWS, lightDirWS));
                 #if UNITY_REVERSED_Z
                     positionCS.z = min(positionCS.z, positionCS.w * UNITY_NEAR_CLIP_VALUE);
                 #else
@@ -354,14 +367,88 @@ Shader "W17/PBR_MultiMatArray"
             {
                 UNITY_SETUP_INSTANCE_ID(IN);
                 #ifdef _ALPHATEST_ON
-                if (_AlphaClip > 0.5h)
+                if (_AlphaClip > 0.5)
                 {
                     int idx = clamp((int)round(IN.sliceIdx), 0, 63);
-                    half a = SAMPLE_TEXTURE2D_ARRAY(_AlbedoArray, sampler_AlbedoArray, IN.uv, idx).a * _SliceColors[idx].a;
-                    clip(a - _Cutoff);
+                    half a = SAMPLE_TEXTURE2D_ARRAY(_AlbedoArray, sampler_AlbedoArray, IN.uv, idx).a * (half)_SliceColors[idx].a;
+                    clip(a - (half)_Cutoff);
                 }
                 #endif
                 return 0;
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "DepthOnly"
+            Tags { "LightMode"="DepthOnly" }
+            ZWrite On
+            ColorMask R
+            Cull [_Cull]
+
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex DepthVert
+            #pragma fragment DepthFrag
+            #pragma shader_feature_local_fragment _ALPHATEST_ON
+            #pragma multi_compile_instancing
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+            TEXTURE2D_ARRAY(_AlbedoArray);
+            SAMPLER(sampler_AlbedoArray);
+
+            CBUFFER_START(UnityPerMaterial)
+                float4 _BaseColor;
+                float _Smoothness;
+                float _SmoothnessOverrideWeight;
+                float _AlphaClip;
+                float _Cutoff;
+                float4 _SliceColors[64];
+                float4 _SlicePbr[64];
+                float4 _SliceST[64];
+            CBUFFER_END
+
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                float2 uv0        : TEXCOORD0;
+                float2 uv2        : TEXCOORD2;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float2 uv         : TEXCOORD0;
+                nointerpolation float sliceIdx : TEXCOORD1;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            Varyings DepthVert(Attributes IN)
+            {
+                Varyings OUT;
+                UNITY_SETUP_INSTANCE_ID(IN);
+                UNITY_TRANSFER_INSTANCE_ID(IN, OUT);
+                int idx = clamp((int)round(IN.uv2.x), 0, 63);
+                OUT.sliceIdx = idx;
+                OUT.uv = IN.uv0 * _SliceST[idx].xy + _SliceST[idx].zw;
+                OUT.positionCS = TransformObjectToHClip(IN.positionOS.xyz);
+                return OUT;
+            }
+
+            half DepthFrag(Varyings IN) : SV_Target
+            {
+                UNITY_SETUP_INSTANCE_ID(IN);
+                #ifdef _ALPHATEST_ON
+                if (_AlphaClip > 0.5)
+                {
+                    int idx = clamp((int)round(IN.sliceIdx), 0, 63);
+                    half a = SAMPLE_TEXTURE2D_ARRAY(_AlbedoArray, sampler_AlbedoArray, IN.uv, idx).a * (half)_SliceColors[idx].a;
+                    clip(a - (half)_Cutoff);
+                }
+                #endif
+                return IN.positionCS.z;
             }
             ENDHLSL
         }

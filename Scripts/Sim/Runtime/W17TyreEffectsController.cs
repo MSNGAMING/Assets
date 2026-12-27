@@ -425,29 +425,7 @@ namespace Aether.Sim
                 }
             }
             tex.SetPixels32(px);
-            tex.Apply(false, false);
-            return tex;
-        }
-
-        private static Texture2D CreateSoftRadialTexture(int size)
-        {
-            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
-            Color32[] px = new Color32[size * size];
-            float c = (size - 1) * 0.5f;
-            float invR = 1f / (size * 0.5f);
-            for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    float dx = (x - c) * invR;
-                    float dy = (y - c) * invR;
-                    float r = Mathf.Clamp01(Mathf.Sqrt(dx * dx + dy * dy));
-                    float a = Mathf.Pow(1f - r, 2.2f);
-                    px[y * size + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(a * 255f));
-                }
-            }
-            tex.SetPixels32(px);
-            tex.Apply(false, false);
+            tex.Apply(false, true);
             return tex;
         }
 
@@ -471,7 +449,7 @@ namespace Aether.Sim
                 }
             }
             tex.SetPixels32(px);
-            tex.Apply(false, false);
+            tex.Apply(false, true);
             return tex;
         }
     }

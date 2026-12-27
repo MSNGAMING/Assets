@@ -259,7 +259,9 @@ namespace Aether.EditorTools
             bool wantSrgb = usage == TextureUsage.Albedo || usage == TextureUsage.AlbedoAlphaClip || usage == TextureUsage.AlbedoTransparent;
             if (ti.sRGBTexture != wantSrgb) { ti.sRGBTexture = wantSrgb; dirty = true; }
 
+            if (ti.isReadable) { ti.isReadable = false; dirty = true; }
             if (!ti.mipmapEnabled) { ti.mipmapEnabled = true; dirty = true; }
+            if (!ti.streamingMipmaps) { ti.streamingMipmaps = true; dirty = true; }
             if (ti.anisoLevel != 8) { ti.anisoLevel = 8; dirty = true; }
             if (ti.filterMode != FilterMode.Trilinear) { ti.filterMode = FilterMode.Trilinear; dirty = true; }
 
@@ -283,21 +285,38 @@ namespace Aether.EditorTools
                 if (ti.alphaIsTransparency) { ti.alphaIsTransparency = false; dirty = true; }
             }
 
+            bool isAnyNormal = usage == TextureUsage.NormalMap || usage == TextureUsage.DetailNormalMap;
             // Mobile Android & iOS ASTC compression: ASTC 4x4 for hero car / normals, ASTC 6x6 for track surfaces
-            TextureImporterFormat targetFmt = (isCar || usage == TextureUsage.DetailNormalMap)
+            TextureImporterFormat targetFmt = (isCar || isAnyNormal)
                 ? TextureImporterFormat.ASTC_4x4
                 : TextureImporterFormat.ASTC_6x6;
+            TextureImporterFormat pcFmt = isAnyNormal ? TextureImporterFormat.BC5 : TextureImporterFormat.BC7;
             int targetMaxSize = 2048;
+
+            TextureImporterPlatformSettings pcPs = ti.GetPlatformTextureSettings("Standalone");
+            if (!pcPs.overridden || pcPs.format != pcFmt || pcPs.maxTextureSize != targetMaxSize)
+            {
+                pcPs.name = "Standalone";
+                pcPs.overridden = true;
+                pcPs.format = pcFmt;
+                pcPs.maxTextureSize = targetMaxSize;
+                pcPs.compressionQuality = 80;
+                pcPs.textureCompression = TextureImporterCompression.Compressed;
+                ti.SetPlatformTextureSettings(pcPs);
+                dirty = true;
+            }
 
             foreach (string plat in new[] { "Android", "iPhone" })
             {
                 TextureImporterPlatformSettings ps = ti.GetPlatformTextureSettings(plat);
                 if (!ps.overridden || ps.format != targetFmt || ps.maxTextureSize != targetMaxSize)
                 {
+                    ps.name = plat;
                     ps.overridden = true;
                     ps.format = targetFmt;
                     ps.maxTextureSize = targetMaxSize;
                     ps.compressionQuality = 80;
+                    ps.textureCompression = TextureImporterCompression.Compressed;
                     ti.SetPlatformTextureSettings(ps);
                     dirty = true;
                 }
@@ -450,7 +469,7 @@ namespace Aether.EditorTools
             }
 
             EditorUtility.SetDirty(mat);
-            return created || true;
+            return created;
         }
 
         private static bool ShouldUseAlphaClip(AetherMaterialManifestEntry entry)

@@ -338,22 +338,48 @@ namespace Aether.EditorTools
 
         private static bool IsMostlyInvertedSurface(Transform t, Mesh mesh)
         {
-            if (mesh == null || !mesh.isReadable) return false;
-            Vector3[] norms = mesh.normals;
-            if (norms == null || norms.Length < 12) return false;
-
-            int step = Mathf.Max(1, norms.Length / 256);
-            double sumY = 0.0;
-            int count = 0;
-            for (int i = 0; i < norms.Length; i += step)
+            if (mesh == null) return false;
+            if (!mesh.isReadable)
             {
-                Vector3 wn = t.TransformDirection(norms[i]);
-                if (wn.sqrMagnitude < 1e-4f) continue;
-                wn.Normalize();
-                sumY += wn.y;
-                count++;
+                Debug.LogWarning($"[W17 Nurburgring Repair] Cannot verify winding on non-readable mesh '{mesh.name}' ({t?.name}). Enable Read/Write temporarily if road raycasts pass through.");
+                return false;
             }
-            return count >= 6 && (sumY / count) < -0.25;
+
+            Vector3[] verts = mesh.vertices;
+            int[] tris = mesh.triangles;
+            if (verts == null || tris == null || tris.Length < 12) return false;
+
+            // Mirroring (odd number of negative scale axes) flips effective triangle winding in world space.
+            Vector3 ls = t.lossyScale;
+            float detSign = (ls.x * ls.y * ls.z) < 0f ? -1f : 1f;
+
+            int triCount = tris.Length / 3;
+            int triStep = Mathf.Max(1, triCount / 512);
+            double weightedY = 0.0;
+            double totalArea = 0.0;
+            int counted = 0;
+
+            for (int tri = 0; tri < triCount; tri += triStep)
+            {
+                int i0 = tris[tri * 3];
+                int i1 = tris[tri * 3 + 1];
+                int i2 = tris[tri * 3 + 2];
+                if (i0 < 0 || i1 < 0 || i2 < 0 || i0 >= verts.Length || i1 >= verts.Length || i2 >= verts.Length)
+                    continue;
+
+                Vector3 w0 = t.TransformPoint(verts[i0]);
+                Vector3 w1 = t.TransformPoint(verts[i1]);
+                Vector3 w2 = t.TransformPoint(verts[i2]);
+                Vector3 cross = Vector3.Cross(w1 - w0, w2 - w0) * detSign;
+                float area = cross.magnitude;
+                if (area < 1e-5f) continue;
+
+                weightedY += cross.y;
+                totalArea += area;
+                counted++;
+            }
+
+            return counted >= 6 && totalArea > 1e-4 && (weightedY / totalArea) < -0.25;
         }
 
         private static string GetPath(Transform root, Transform node)

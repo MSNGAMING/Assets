@@ -52,9 +52,12 @@ namespace Aether.Pipeline
         private readonly List<(Material mat, Color originalEmission, Color nightEmission, bool emissionKeyword)> nightEmissiveMats =
             new List<(Material, Color, Color, bool)>(32);
         private readonly List<Material> suppressedUnlitMaterialInstances = new List<Material>(8);
+        private readonly List<(Renderer rend, Material[] origMats)> suppressedUnlitRendererBackups =
+            new List<(Renderer, Material[])>(16);
         private GameObject nightRigRoot;
         private bool nightRigScanned;
         private bool forcedUnlitSuppressed;
+        private UnityEngine.Rendering.VolumeProfile runtimeVolumeProfileClone;
 
         public AetherTimeOfDayPreset ActivePreset => activePreset;
         public bool IsNightMode => activePreset == AetherTimeOfDayPreset.Night;
@@ -63,13 +66,13 @@ namespace Aether.Pipeline
         {
             if (Instance != null && Instance != this)
             {
-                Destroy(gameObject);
+                Destroy(this);
                 return;
             }
             Instance = this;
 
             ResolveSceneReferences();
-            SuppressForcedUnlitObjectsInScene(suppressedUnlitMaterialInstances);
+            SuppressForcedUnlitObjectsInScene(suppressedUnlitMaterialInstances, suppressedUnlitRendererBackups);
             forcedUnlitSuppressed = true;
             if (applyOnAwake)
                 ApplyPreset(activePreset);
@@ -85,12 +88,24 @@ namespace Aether.Pipeline
                 if (entry.emissionKeyword) entry.mat.EnableKeyword("_EMISSION");
                 else entry.mat.DisableKeyword("_EMISSION");
             }
+            for (int i = 0; i < suppressedUnlitRendererBackups.Count; i++)
+            {
+                var rb = suppressedUnlitRendererBackups[i];
+                if (rb.rend != null && rb.origMats != null)
+                    rb.rend.sharedMaterials = rb.origMats;
+            }
+            suppressedUnlitRendererBackups.Clear();
             for (int i = 0; i < suppressedUnlitMaterialInstances.Count; i++)
             {
                 if (suppressedUnlitMaterialInstances[i] != null)
                     Destroy(suppressedUnlitMaterialInstances[i]);
             }
             suppressedUnlitMaterialInstances.Clear();
+            if (runtimeVolumeProfileClone != null)
+            {
+                Destroy(runtimeVolumeProfileClone);
+                runtimeVolumeProfileClone = null;
+            }
             if (nightRigRoot != null)
                 Destroy(nightRigRoot);
             if (Instance == this) Instance = null;
@@ -286,7 +301,7 @@ namespace Aether.Pipeline
 
             if (!forcedUnlitSuppressed)
             {
-                SuppressForcedUnlitObjectsInScene(suppressedUnlitMaterialInstances);
+                SuppressForcedUnlitObjectsInScene(suppressedUnlitMaterialInstances, suppressedUnlitRendererBackups);
                 forcedUnlitSuppressed = true;
             }
             if (!nightRigScanned && (autoDiscoverTrackFloodlights || cspExtConfigAsset != null))
@@ -327,14 +342,20 @@ namespace Aether.Pipeline
                 }
             }
 
-            // Update URP Global Volume color grading if present
-            if (globalPostVolume != null && globalPostVolume.profile != null)
+            // Update URP Global Volume color grading via owned runtime clone (never mutates shared VolumeProfile asset)
+            if (globalPostVolume != null && globalPostVolume.sharedProfile != null)
             {
-                if (globalPostVolume.profile.TryGet(out ColorAdjustments adj))
+                if (runtimeVolumeProfileClone == null)
                 {
-                    adj.postExposure.value = postExposure;
-                    adj.contrast.value = contrast;
-                    adj.saturation.value = saturation;
+                    runtimeVolumeProfileClone = Instantiate(globalPostVolume.sharedProfile);
+                    runtimeVolumeProfileClone.name = globalPostVolume.sharedProfile.name + "_TodRuntimeClone";
+                    globalPostVolume.profile = runtimeVolumeProfileClone;
+                }
+                if (runtimeVolumeProfileClone.TryGet(out ColorAdjustments adj))
+                {
+                    adj.postExposure.Override(postExposure);
+                    adj.contrast.Override(contrast);
+                    adj.saturation.Override(saturation);
                 }
             }
         }
@@ -545,7 +566,9 @@ namespace Aether.Pipeline
         /// Unconditionally disables emission, emissive maps, baked GI emission flags, and any Light
         /// components on forced-unlit track architecture (such as pitgebouw:Layer1) in all times of day.
         /// </summary>
-        public static int SuppressForcedUnlitObjectsInScene(List<Material> ownedMaterialInstances = null)
+        public static int SuppressForcedUnlitObjectsInScene(
+            List<Material> ownedMaterialInstances = null,
+            List<(Renderer rend, Material[] origMats)> rendererBackups = null)
         {
             int suppressed = 0;
             var matCache = new Dictionary<Material, Material>();
@@ -573,12 +596,16 @@ namespace Aether.Pipeline
                 Material[] mats = r.sharedMaterials;
                 if (mats == null || mats.Length == 0) continue;
 
+                Material[] origSnapshot = null;
                 bool replacedAny = false;
                 for (int m = 0; m < mats.Length; m++)
                 {
                     Material src = mats[m];
                     if (src == null) continue;
                     if (!objMatched && !IsForcedUnlitTrackObject(null, src.name)) continue;
+
+                    if (rendererBackups != null && origSnapshot == null)
+                        origSnapshot = (Material[])mats.Clone();
 
                     if (!matCache.TryGetValue(src, out Material clone))
                     {
@@ -599,7 +626,11 @@ namespace Aether.Pipeline
                 }
 
                 if (replacedAny)
+                {
+                    if (rendererBackups != null && origSnapshot != null)
+                        rendererBackups.Add((r, origSnapshot));
                     r.sharedMaterials = mats;
+                }
             }
             return suppressed;
         }

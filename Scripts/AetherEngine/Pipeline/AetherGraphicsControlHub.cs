@@ -45,6 +45,8 @@ namespace Aether.Pipeline
         private float currentDynamicRenderScale = 1f;
         private float smoothedFps = 60f;
         private int thermalThrottleLevel;
+        private Volume cachedVolume;
+        private VolumeProfile runtimeVolumeProfileClone;
 
         public AetherGraphicsSettings ActiveSettings => activeSettings;
         public float SmoothedFps => smoothedFps;
@@ -55,7 +57,7 @@ namespace Aether.Pipeline
         {
             if (Instance != null && Instance != this)
             {
-                Destroy(gameObject);
+                Destroy(this);
                 return;
             }
             Instance = this;
@@ -79,6 +81,11 @@ namespace Aether.Pipeline
 
         private void OnDestroy()
         {
+            if (runtimeVolumeProfileClone != null)
+            {
+                Destroy(runtimeVolumeProfileClone);
+                runtimeVolumeProfileClone = null;
+            }
             if (Instance == this) Instance = null;
         }
 
@@ -193,6 +200,7 @@ namespace Aether.Pipeline
         {
             PushFramePacing();
             PushUrpAndQuality();
+            PushPostProcessing();
             PushCameraCulling();
             PushGlobalShaderUniforms();
         }
@@ -220,13 +228,14 @@ namespace Aether.Pipeline
             QualitySettings.shadowCascades = Mathf.Clamp(activeSettings.ShadowCascades, 1, 4);
             QualitySettings.antiAliasing = activeSettings.MsaaSamples <= 1 ? 0 : activeSettings.MsaaSamples;
 
+#if !UNITY_EDITOR
             UniversalRenderPipelineAsset urp =
                 (GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset) ??
                 (QualitySettings.renderPipeline as UniversalRenderPipelineAsset);
 
             if (urp != null)
             {
-                // Keep Editor/Desktop at native 1.0x unless user explicitly supersamples; mobile uses exact RenderScale while Canvas HUD stays 100% native-res
+                // Keep desktop at native 1.0x unless user explicitly supersamples; mobile uses exact RenderScale while Canvas HUD stays 100% native-res
                 float effectiveScale = Application.isMobilePlatform
                     ? Mathf.Clamp(currentDynamicRenderScale, 0.50f, 1.25f)
                     : Mathf.Clamp(currentDynamicRenderScale, 0.75f, 1.25f);
@@ -236,6 +245,31 @@ namespace Aether.Pipeline
                 urp.shadowCascadeCount = Mathf.Clamp(activeSettings.ShadowCascades, 1, 4);
                 urp.msaaSampleCount = activeSettings.MsaaSamples >= 4 ? 4 : (activeSettings.MsaaSamples >= 2 ? 2 : 1);
             }
+#endif
+        }
+
+        private void PushPostProcessing()
+        {
+            if (cachedVolume == null)
+                cachedVolume = FindAnyObjectByType<Volume>();
+            if (cachedVolume == null || cachedVolume.sharedProfile == null)
+                return;
+
+            // Clone once so runtime tier switches never mutate the shared VolumeProfile asset on disk.
+            if (runtimeVolumeProfileClone == null)
+            {
+                runtimeVolumeProfileClone = Instantiate(cachedVolume.sharedProfile);
+                runtimeVolumeProfileClone.name = cachedVolume.sharedProfile.name + "_RuntimeClone";
+                cachedVolume.profile = runtimeVolumeProfileClone;
+            }
+
+            bool wantBloom = activeSettings.HasFeature(AetherGraphicsFeatures.PostProcessBloom);
+            bool wantTonemap = activeSettings.HasFeature(AetherGraphicsFeatures.PostProcessTonemapping);
+
+            if (runtimeVolumeProfileClone.TryGet(out Bloom bloom))
+                bloom.active = wantBloom;
+            if (runtimeVolumeProfileClone.TryGet(out Tonemapping tonemap))
+                tonemap.active = wantTonemap;
         }
 
         private void PushCameraCulling()

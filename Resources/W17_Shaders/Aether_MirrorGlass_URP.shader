@@ -31,6 +31,7 @@ Shader "Aether/MirrorGlass_URP"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
             TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
+            float _AetherNightFactor;
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
@@ -82,10 +83,65 @@ Shader "Aether/MirrorGlass_URP"
                 half3 refl = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, uv).rgb;
                 half3 viewDir = (half3)GetWorldSpaceNormalizeViewDir(IN.positionWS);
                 half3 nWS = normalize((half3)IN.normalWS);
-                half fresnel = pow(1.0h - saturate(abs(dot(nWS, viewDir))), 3.5h) * (half)_FresnelSheen;
+                half fresnel = pow(max(1.0h - saturate(abs(dot(nWS, viewDir))), 1e-5h), 3.5h) * (half)_FresnelSheen;
+                half nightFade = 1.0h - saturate((half)_AetherNightFactor);
 
-                half3 col = refl * (half3)_BaseColor.rgb * (half)_Brightness + half3(0.55h, 0.65h, 0.80h) * fresnel;
+                half3 col = refl * (half3)_BaseColor.rgb * (half)_Brightness + half3(0.55h, 0.65h, 0.80h) * (fresnel * nightFade);
                 return half4(col, 1.0h);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "DepthOnly"
+            Tags { "LightMode"="DepthOnly" }
+            ZWrite On
+            ColorMask R
+            Cull Back
+
+            HLSLPROGRAM
+            #pragma target 3.0
+            #pragma vertex DepthVert
+            #pragma fragment DepthFrag
+            #pragma multi_compile_instancing
+
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+            CBUFFER_START(UnityPerMaterial)
+                float4 _BaseMap_ST;
+                float4 _BaseColor;
+                float _FlipX;
+                float _FlipY;
+                float _Brightness;
+                float _FresnelSheen;
+            CBUFFER_END
+
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            Varyings DepthVert(Attributes IN)
+            {
+                Varyings OUT;
+                UNITY_SETUP_INSTANCE_ID(IN);
+                UNITY_TRANSFER_INSTANCE_ID(IN, OUT);
+                OUT.positionCS = TransformObjectToHClip(IN.positionOS.xyz);
+                return OUT;
+            }
+
+            half DepthFrag(Varyings IN) : SV_Target
+            {
+                UNITY_SETUP_INSTANCE_ID(IN);
+                return IN.positionCS.z;
             }
             ENDHLSL
         }

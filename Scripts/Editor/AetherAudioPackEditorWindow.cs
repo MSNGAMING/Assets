@@ -183,29 +183,39 @@ namespace Aether.EditorTools
             uint dataSize = BitConverter.ToUInt32(bank, fsbIdx + 20);
             uint mode = BitConverter.ToUInt32(bank, fsbIdx + 24);
             int headerLen = version == 1 ? 60 : 64;
-            int totalLen = headerLen + (int)shdrSize + (int)nameSize + (int)dataSize;
-
-            if (fsbIdx + totalLen > bank.Length)
-                totalLen = bank.Length - fsbIdx;
+            if (numSamples > 4096)
+            {
+                statusMessage = $"ERROR: Corrupt FSB5 header (numSamples={numSamples} > 4096).";
+                return;
+            }
+            long totalLenL = (long)headerLen + shdrSize + nameSize + dataSize;
+            long availLen = bank.Length - (long)fsbIdx;
+            if (totalLenL <= headerLen || totalLenL > availLen)
+                totalLenL = availLen;
+            int totalLen = (int)Math.Min(totalLenL, int.MaxValue);
 
             rippedFsb5Binary = new byte[totalLen];
             Buffer.BlockCopy(bank, fsbIdx, rippedFsb5Binary, 0, totalLen);
             lastFsb5CodecMode = (int)mode;
 
-            int shdrStart = headerLen;
-            int nameStart = shdrStart + (int)shdrSize;
-            int dataStart = nameStart + (int)nameSize;
+            long shdrStartL = headerLen;
+            long nameStartL = Math.Min(rippedFsb5Binary.Length, shdrStartL + shdrSize);
+            long dataStartL = Math.Min(rippedFsb5Binary.Length, nameStartL + nameSize);
+            int shdrStart = (int)shdrStartL;
+            int nameStart = (int)nameStartL;
+            int dataStart = (int)dataStartL;
 
-            int nameEnd = Math.Min(rippedFsb5Binary.Length, nameStart + (int)nameSize);
+            int nameEnd = dataStart;
             string[] names = new string[numSamples];
-            for (int i = 0; i < numSamples; i++)
+            for (int i = 0; i < (int)numSamples; i++)
             {
-                if (nameSize > 0 && nameStart + i * 4 + 4 <= nameEnd)
+                if (nameSize > 0 && (long)nameStart + (long)i * 4L + 4L <= nameEnd)
                 {
-                    int rel = (int)BitConverter.ToUInt32(rippedFsb5Binary, nameStart + i * 4);
-                    int abs = nameStart + rel;
-                    if (abs >= nameStart && abs < nameEnd)
+                    uint rel = BitConverter.ToUInt32(rippedFsb5Binary, nameStart + i * 4);
+                    long absL = (long)nameStart + rel;
+                    if (absL >= nameStart && absL < nameEnd)
                     {
+                        int abs = (int)absL;
                         int end = abs;
                         while (end < nameEnd && rippedFsb5Binary[end] != 0) end++;
                         names[i] = Encoding.UTF8.GetString(rippedFsb5Binary, abs, Math.Max(0, end - abs));
@@ -349,8 +359,22 @@ namespace Aether.EditorTools
                 for (int i = 0; i < folderClips.Count; i++)
                 {
                     AudioClip c = folderClips[i];
+                    if (c == null || c.samples <= 0 || c.channels <= 0)
+                        continue;
+                    if (c.loadType != AudioClipLoadType.DecompressOnLoad)
+                    {
+                        statusMessage = $"ERROR: '{c.name}' must use Load Type = Decompress On Load before packing.";
+                        Debug.LogError($"[AetherAudioPack] {statusMessage}");
+                        return;
+                    }
+                    c.LoadAudioData();
                     float[] data = new float[c.samples * c.channels];
-                    c.GetData(data, 0);
+                    if (!c.GetData(data, 0))
+                    {
+                        statusMessage = $"ERROR: GetData() failed for '{c.name}'; refusing to pack silent zeros.";
+                        Debug.LogError($"[AetherAudioPack] {statusMessage}");
+                        return;
+                    }
                     byte[] pcm16 = new byte[data.Length * 2];
                     for (int s = 0; s < data.Length; s++)
                     {
@@ -451,6 +475,21 @@ namespace Aether.EditorTools
             return -1;
         }
 
+        private static bool HasToken(string lowerName, string token)
+        {
+            if (string.IsNullOrEmpty(lowerName) || string.IsNullOrEmpty(token)) return false;
+            int idx = 0;
+            while ((idx = lowerName.IndexOf(token, idx, StringComparison.Ordinal)) >= 0)
+            {
+                bool leftOk = idx == 0 || !char.IsLetterOrDigit(lowerName[idx - 1]);
+                int end = idx + token.Length;
+                bool rightOk = end >= lowerName.Length || !char.IsLetterOrDigit(lowerName[end]);
+                if (leftOk && rightOk) return true;
+                idx += 1;
+            }
+            return false;
+        }
+
         private static AetherClipMapping InferMapping(string clipId, int idx, long alignedOffset)
         {
             string n = (clipId ?? "").ToLowerInvariant();
@@ -469,33 +508,33 @@ namespace Aether.EditorTools
                 fsb5AlignedOffsetBytes = alignedOffset,
             };
 
-            if (n.Contains("backfire"))      { m.layerType = "Backfire"; m.loop = false; }
-            else if (n.Contains("startup"))  { m.layerType = "Startup"; m.loop = false; }
-            else if (n.Contains("flutter"))  { m.layerType = "TurboFlutter"; m.loop = false; }
-            else if (n.Contains("turbo"))    { m.layerType = "Turbo"; }
-            else if (n.Contains("traction")) { m.layerType = "TractionControl"; }
-            else if (n.Contains("skid"))     { m.layerType = "TyreSkid"; }
-            else if (n.Contains("rolling"))  { m.layerType = "TyreRolling"; }
-            else if (n.Contains("wind"))     { m.layerType = "Wind"; }
-            else if (n.Contains("bodywork")) { m.layerType = "Bodywork"; }
-            else if (n.Contains("off") || n.Contains("downshift"))
+            if (HasToken(n, "backfire"))      { m.layerType = "Backfire"; m.loop = false; }
+            else if (HasToken(n, "startup"))  { m.layerType = "Startup"; m.loop = false; }
+            else if (HasToken(n, "flutter"))  { m.layerType = "TurboFlutter"; m.loop = false; }
+            else if (HasToken(n, "turbo"))    { m.layerType = "Turbo"; }
+            else if (HasToken(n, "traction")) { m.layerType = "TractionControl"; }
+            else if (HasToken(n, "skid"))     { m.layerType = "TyreSkid"; }
+            else if (HasToken(n, "rolling"))  { m.layerType = "TyreRolling"; }
+            else if (HasToken(n, "wind"))     { m.layerType = "Wind"; }
+            else if (HasToken(n, "bodywork")) { m.layerType = "Bodywork"; }
+            else if (HasToken(n, "off") || HasToken(n, "downshift"))
             {
                 m.layerType = "OffThrottle";
-                if (n.Contains("very_low"))       { m.startRpm = 4200; m.endRpm = 6800;  m.autopitchRefRpm = 6300; }
-                else if (n.Contains("low"))       { m.startRpm = 6200; m.endRpm = 8600;  m.autopitchRefRpm = 8200; }
-                else if (n.Contains("mid"))       { m.startRpm = 8000; m.endRpm = 9800;  m.autopitchRefRpm = 9100; }
-                else if (n.Contains("high"))      { m.startRpm = 9204; m.endRpm = 10800; m.autopitchRefRpm = 10700; }
-                else if (n.Contains("downshift")) { m.startRpm = 10600; m.endRpm = 20000; m.autopitchRefRpm = 10700; }
+                if (HasToken(n, "very_low"))       { m.startRpm = 4200; m.endRpm = 6800;  m.autopitchRefRpm = 6300; }
+                else if (HasToken(n, "low"))       { m.startRpm = 6200; m.endRpm = 8600;  m.autopitchRefRpm = 8200; }
+                else if (HasToken(n, "mid"))       { m.startRpm = 8000; m.endRpm = 9800;  m.autopitchRefRpm = 9100; }
+                else if (HasToken(n, "high"))      { m.startRpm = 9204; m.endRpm = 10800; m.autopitchRefRpm = 10700; }
+                else if (HasToken(n, "downshift")) { m.startRpm = 10600; m.endRpm = 20000; m.autopitchRefRpm = 10700; }
             }
             else
             {
                 m.layerType = "OnThrottle";
-                if (n.Contains("second_phase"))   { m.startRpm = 2000; m.endRpm = 3200;  m.autopitchRefRpm = 0; }
-                else if (n.Contains("idle"))      { m.startRpm = 3200; m.endRpm = 4600;  m.autopitchRefRpm = 4000; }
-                else if (n.Contains("low"))       { m.startRpm = 4200; m.endRpm = 8600;  m.autopitchRefRpm = 6500; }
-                else if (n.Contains("mid"))       { m.startRpm = 7400; m.endRpm = 10200; m.autopitchRefRpm = 10000; }
-                else if (n.Contains("upshift"))   { m.startRpm = 9800; m.endRpm = 11600; m.autopitchRefRpm = 10390; }
-                else if (n.Contains("very_high")) { m.startRpm = 11200; m.endRpm = 20000; m.autopitchRefRpm = 12000; }
+                if (HasToken(n, "second_phase"))   { m.startRpm = 2000; m.endRpm = 3200;  m.autopitchRefRpm = 0; }
+                else if (HasToken(n, "idle"))      { m.startRpm = 3200; m.endRpm = 4600;  m.autopitchRefRpm = 4000; }
+                else if (HasToken(n, "low"))       { m.startRpm = 4200; m.endRpm = 8600;  m.autopitchRefRpm = 6500; }
+                else if (HasToken(n, "mid"))       { m.startRpm = 7400; m.endRpm = 10200; m.autopitchRefRpm = 10000; }
+                else if (HasToken(n, "upshift"))   { m.startRpm = 9800; m.endRpm = 11600; m.autopitchRefRpm = 10390; }
+                else if (HasToken(n, "very_high")) { m.startRpm = 11200; m.endRpm = 20000; m.autopitchRefRpm = 12000; }
             }
             return m;
         }

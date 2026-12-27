@@ -61,6 +61,8 @@ Shader "Aether/UI/Texture2DArrayHUD"
                 float4 _Color;
                 float _Slice;
                 float4 _ClipRect;
+                float _UIMaskSoftnessX;
+                float _UIMaskSoftnessY;
             CBUFFER_END
 
             struct Attributes
@@ -76,8 +78,8 @@ Shader "Aether/UI/Texture2DArrayHUD"
                 float4 positionHCS : SV_POSITION;
                 half4  color       : COLOR;
                 float2 uv          : TEXCOORD0;
-                float  slice       : TEXCOORD1;
-                float2 localPos    : TEXCOORD2;
+                nointerpolation float slice : TEXCOORD1;
+                float4 mask        : TEXCOORD2;
             };
 
             Varyings vert(Attributes IN)
@@ -88,17 +90,22 @@ Shader "Aether/UI/Texture2DArrayHUD"
                 OUT.color = IN.color * (half4)_Color;
                 // uv1.x carries the per-layer slice index (>= 0) so all HUD layers share 1 material & 1 draw call.
                 OUT.slice = IN.uv1.x >= 0.0 ? IN.uv1.x : _Slice;
-                OUT.localPos = IN.positionOS.xy;
+                float2 pixelSize = OUT.positionHCS.w;
+                pixelSize /= max(float2(1e-5, 1e-5), abs(mul((float2x2)UNITY_MATRIX_P, _ScreenParams.xy)));
+                float4 clampedRect = clamp(_ClipRect, -2e10, 2e10);
+                OUT.mask = float4(IN.positionOS.xy * 2.0 - clampedRect.xy - clampedRect.zw,
+                    0.25 / (0.25 * float2(_UIMaskSoftnessX, _UIMaskSoftnessY) + abs(pixelSize.xy)));
                 return OUT;
             }
 
             half4 frag(Varyings IN) : SV_Target
             {
-                half4 texCol = SAMPLE_TEXTURE2D_ARRAY(_MainTexArray, sampler_MainTexArray, IN.uv, (int)round(IN.slice));
+                int idx = max(0, (int)round(IN.slice));
+                half4 texCol = SAMPLE_TEXTURE2D_ARRAY(_MainTexArray, sampler_MainTexArray, IN.uv, idx);
                 half4 finalCol = texCol * IN.color;
                 #ifdef UNITY_UI_CLIP_RECT
-                    half2 inside = step(_ClipRect.xy, IN.localPos) * step(IN.localPos, _ClipRect.zw);
-                    finalCol.a *= inside.x * inside.y;
+                    half2 m = saturate((_ClipRect.zw - _ClipRect.xy - abs(IN.mask.xy)) * IN.mask.zw);
+                    finalCol.a *= m.x * m.y;
                 #endif
                 // Alpha blending handles alpha == 0 cleanly without clip(), preserving TBDR Early-Z on mobile GPUs.
                 return finalCol;
@@ -106,4 +113,5 @@ Shader "Aether/UI/Texture2DArrayHUD"
             ENDHLSL
         }
     }
+    FallBack Off
 }

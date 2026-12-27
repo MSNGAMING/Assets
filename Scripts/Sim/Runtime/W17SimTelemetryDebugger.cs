@@ -38,6 +38,7 @@ namespace Aether.Sim
 
         private void Awake()
         {
+            useGUILayout = false;
             if (vehiclePhysics == null) vehiclePhysics = GetComponent<AetherVehiclePhysics>();
         }
 

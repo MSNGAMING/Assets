@@ -302,7 +302,7 @@ namespace Aether.Driving
         {
             if (Instance != null && Instance != this)
             {
-                Destroy(gameObject);
+                Destroy(this);
                 return;
             }
             Instance = this;
@@ -458,7 +458,12 @@ namespace Aether.Driving
             Time.timeScale = 1f;
             AudioListener.pause = false;
             Scene current = SceneManager.GetActiveScene();
-            SceneManager.LoadScene(current.buildIndex >= 0 ? current.buildIndex : 0, LoadSceneMode.Single);
+            if (current.buildIndex >= 0)
+                SceneManager.LoadScene(current.buildIndex, LoadSceneMode.Single);
+            else if (!string.IsNullOrEmpty(current.name))
+                SceneManager.LoadScene(current.name, LoadSceneMode.Single);
+            else if (SceneManager.sceneCountInBuildSettings > 0)
+                SceneManager.LoadScene(0, LoadSceneMode.Single);
         }
 
         public void ReturnToMainMenu()
@@ -545,9 +550,13 @@ namespace Aether.Driving
                 return existing;
             }
 
-            // If existing scene car already matches selectedCarId, keep it untouched
-            if (existing != null && existing.gameObject.name.IndexOf(entry.carId, StringComparison.OrdinalIgnoreCase) >= 0)
-                return existing;
+            // Exact normalized carId match (avoids substring collisions between e.g. 'w17' and 'w17_b')
+            if (existing != null)
+            {
+                string existingId = existing.gameObject.name.Replace("(Clone)", string.Empty).Trim().ToLowerInvariant().Replace(" ", "_");
+                if (string.Equals(existingId, entry.carId, StringComparison.OrdinalIgnoreCase))
+                    return existing;
+            }
 
             Vector3 spawnPos = existing != null ? existing.transform.position : Vector3.zero;
             Quaternion spawnRot = existing != null ? existing.transform.rotation : Quaternion.identity;

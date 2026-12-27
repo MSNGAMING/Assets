@@ -18,13 +18,14 @@ namespace Aether.Pipeline
         [SerializeField] private Transform viewerCamera;
 
         [Header("Distance Thresholds (Meters, Scaled by QualitySettings.lodBias)")]
-        [SerializeField] private float fullDetailMaxM = 22f;
-        [SerializeField] private float disableMinorTrimM = 45f;
-        [SerializeField] private float disableRealTimeShadowsM = 68f;
-        [SerializeField] private float cullNonEssentialM = 115f;
-        [SerializeField] private float fullCullM = 280f;
+        [SerializeField] private float fullDetailMaxM = 28f;
+        [SerializeField] private float disableMinorTrimM = 60f;
+        [SerializeField] private float disableRealTimeShadowsM = 85f;
+        [SerializeField] private float cullNonEssentialM = 180f;
+        [SerializeField] private float fullCullM = 450f;
 
         private readonly List<Renderer> primaryBodyRenderers = new List<Renderer>(16);
+        private readonly List<Renderer> silhouetteMidRenderers = new List<Renderer>(16);
         private readonly List<Renderer> minorTrimRenderers = new List<Renderer>(32);
         private readonly List<Renderer> allRenderers = new List<Renderer>(48);
         private int currentLodStep = -1;
@@ -33,8 +34,11 @@ namespace Aether.Pipeline
 
         private void Awake()
         {
-            if (GetComponent<Aether.Driving.AetherVehiclePhysics>() != null)
+            if (GetComponentInParent<Aether.Driving.AetherVehiclePhysics>() != null ||
+                GetComponentInChildren<Aether.Driving.AetherVehiclePhysics>(true) != null)
+            {
                 isHeroPlayerVehicle = true;
+            }
             CacheRenderers();
         }
 
@@ -50,6 +54,7 @@ namespace Aether.Pipeline
         public void CacheRenderers()
         {
             primaryBodyRenderers.Clear();
+            silhouetteMidRenderers.Clear();
             minorTrimRenderers.Clear();
             allRenderers.Clear();
 
@@ -77,13 +82,16 @@ namespace Aether.Pipeline
 
                 allRenderers.Add(r);
                 float radius = r.bounds.extents.magnitude;
-                bool isMinor = radius < 0.24f ||
+                bool isSilhouetteMid = low.Contains("driver") || low.Contains("helmet") || low.Contains("halo") || low.Contains("wing");
+                bool isMinor = !isSilhouetteMid && (
+                               radius < 0.24f ||
                                low.Contains("bolt") || low.Contains("screw") || low.Contains("caliper") ||
                                low.Contains("disc") || low.Contains("mirror") || low.Contains("antenna") ||
                                low.Contains("pitot") || low.Contains("decal") || low.Contains("cockpit") ||
-                               low.Contains("steering") || low.Contains("driver") || low.Contains("helmet");
+                               low.Contains("steering"));
 
-                if (isMinor) minorTrimRenderers.Add(r);
+                if (isSilhouetteMid) silhouetteMidRenderers.Add(r);
+                else if (isMinor) minorTrimRenderers.Add(r);
                 else primaryBodyRenderers.Add(r);
             }
 
@@ -104,7 +112,7 @@ namespace Aether.Pipeline
                 viewerCamera = Camera.main.transform;
             }
 
-            float lodBias = Mathf.Max(0.5f, QualitySettings.lodBias);
+            float lodBias = Mathf.Max(1.0f, QualitySettings.lodBias);
             float distM = Vector3.Distance(transform.position, viewerCamera.position) / lodBias;
 
             int step;
@@ -124,8 +132,10 @@ namespace Aether.Pipeline
             currentLodStep = step;
 
             bool showPrimary = step <= 4;
+            bool showSilhouetteMid = step <= 3;
             bool showMinor = step <= 1;
             ShadowCastingMode primaryShadow = step <= 2 ? ShadowCastingMode.On : ShadowCastingMode.Off;
+            ShadowCastingMode midShadow = step <= 1 ? ShadowCastingMode.On : ShadowCastingMode.Off;
             ShadowCastingMode minorShadow = step == 0 ? ShadowCastingMode.On : ShadowCastingMode.Off;
 
             for (int i = 0; i < primaryBodyRenderers.Count; i++)
@@ -134,6 +144,14 @@ namespace Aether.Pipeline
                 if (r == null || IsExcludedManagedRenderer(r.gameObject.name.ToLowerInvariant())) continue;
                 r.enabled = showPrimary;
                 r.shadowCastingMode = primaryShadow;
+            }
+
+            for (int i = 0; i < silhouetteMidRenderers.Count; i++)
+            {
+                Renderer r = silhouetteMidRenderers[i];
+                if (r == null || IsExcludedManagedRenderer(r.gameObject.name.ToLowerInvariant())) continue;
+                r.enabled = showSilhouetteMid;
+                r.shadowCastingMode = midShadow;
             }
 
             for (int i = 0; i < minorTrimRenderers.Count; i++)

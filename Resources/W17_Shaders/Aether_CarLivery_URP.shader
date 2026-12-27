@@ -39,6 +39,7 @@ Shader "Aether/CarLivery_URP"
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
+            #pragma shader_feature_local_fragment _EMISSION
             #define _CLEARCOAT 1
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
@@ -58,7 +59,7 @@ Shader "Aether/CarLivery_URP"
             float _AetherHemiReflectStrength;
 
             // Broadcast studio/daylight sky + crisp horizon light-band + asphalt bounce fallback for rich F1 clearcoat reflections
-            half3 AetherHemisphereEnv(half3 reflDir, half roughness, half rain)
+            half3 AetherHemisphereEnv(half3 reflDir, half roughness, half rain, Light mainLight)
             {
                 half3 skyZenith = lerp(half3(0.08h, 0.24h, 0.62h), half3(0.13h, 0.17h, 0.23h), rain);
                 half3 skyHorizon = lerp(half3(0.84h, 0.91h, 1.00h), half3(0.54h, 0.60h, 0.68h), rain);
@@ -69,11 +70,10 @@ Shader "Aether/CarLivery_URP"
                 // Crisp horizon specular band (simulates bright open horizon wrapping smoothly over curved F1 sidepods & nose)
                 half horBand = exp(-reflDir.y * reflDir.y * 18.0h) * lerp(0.55h, 0.25h, roughness);
                 hemi += skyHorizon * horBand * (1.0h - rain * 0.45h);
-                Light mainLight = GetMainLight();
                 float sunAlign = max(saturate(dot((float3)reflDir, mainLight.direction)), 1e-5);
                 half broadGlint = (half)(pow(sunAlign, lerp(24.0, 6.0, (float)roughness)) * 0.45);
                 half sharpGlint = (half)(pow(sunAlign, lerp(140.0, 18.0, (float)roughness)) * 1.65);
-                return hemi + (half3)mainLight.color * (broadGlint + sharpGlint) * (1.0h - rain * 0.55h);
+                return hemi + (half3)mainLight.color * ((broadGlint + sharpGlint) * mainLight.shadowAttenuation) * (1.0h - rain * 0.55h);
             }
 
             CBUFFER_START(UnityPerMaterial)
@@ -178,12 +178,21 @@ Shader "Aether/CarLivery_URP"
                 half3 finalN = normalize(nTS.x * tWS + nTS.y * bWS + nTS.z * nWS);
                 half3 viewDirWS = (half3)GetWorldSpaceNormalizeViewDir(IN.positionWS);
 
-                // Dual-frequency metallic paint flake sparkle (EGO / F1 broadcast candy paint sheen)
-                half flakeHash = frac(sin(dot(floor(IN.uv * _FlakeScale), float2(12.9898, 78.233))) * 43758.5453);
-                half flakeFine = frac(sin(dot(floor(IN.uv * _FlakeScale * 1.85), float2(39.346, 11.135))) * 24634.6345);
+                // Dual-frequency metallic paint flake sparkle faded by distance and base metallic mask so matte decals stay clean
+                float camDist = length(_WorldSpaceCameraPos - IN.positionWS);
+                half flakeFade = (half)(1.0 - smoothstep(10.0, 48.0, camDist));
+                half baseMetallic = saturate((half)_Metallic * mg.r);
+                half flakeMask = saturate(baseMetallic * 4.0h) * flakeFade * enableFlakes;
+                half flakeGlint = 0.0h;
+                if (flakeMask > 0.01h)
+                {
+                    half flakeHash = frac(sin(dot(floor(IN.uv * _FlakeScale), float2(12.9898, 78.233))) * 43758.5453);
+                    half flakeFine = frac(sin(dot(floor(IN.uv * _FlakeScale * 1.85), float2(39.346, 11.135))) * 24634.6345);
+                    half ndvFlake = saturate(dot(finalN, viewDirWS));
+                    flakeGlint = ((flakeHash * 0.6h + flakeFine * 0.4h) - 0.5h) * (half)_FlakeStrength * 1.35h * (0.45h + 0.55h * ndvFlake) * flakeMask;
+                }
                 half ndv = saturate(dot(finalN, viewDirWS));
-                half flakeGlint = ((flakeHash * 0.6h + flakeFine * 0.4h) - 0.5h) * (half)_FlakeStrength * 1.35h * (0.45h + 0.55h * ndv) * enableFlakes;
-                half metallic = saturate((half)_Metallic * mg.r + flakeGlint);
+                half metallic = saturate(baseMetallic + flakeGlint);
                 half smoothness = saturate((half)_Smoothness * mg.a);
 
                 // Grounded lower-body contact AO + dynamic track grime & rubber dust
@@ -200,46 +209,59 @@ Shader "Aether/CarLivery_URP"
                 half clearcoatGloss = saturate(lerp((half)_ClearcoatSmoothness, 0.985h, wetFilm));
 
                 InputData inputData = (InputData)0;
+                inputData.positionCS = IN.positionCS;
                 inputData.positionWS = IN.positionWS;
                 inputData.normalWS = finalN;
                 inputData.viewDirectionWS = viewDirWS;
                 inputData.shadowCoord = TransformWorldToShadowCoord(IN.positionWS);
+                inputData.shadowMask = half4(1.0h, 1.0h, 1.0h, 1.0h);
                 inputData.fogCoord = IN.fogFactor;
                 inputData.bakedGI = SampleSH(finalN);
                 inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(IN.positionCS);
+
+                Light cachedMainLight = GetMainLight(inputData.shadowCoord);
 
                 SurfaceData surfaceData = (SurfaceData)0;
                 surfaceData.albedo = albedo;
                 surfaceData.metallic = metallic;
                 surfaceData.smoothness = smoothness;
                 surfaceData.occlusion = lowerAo;
-                surfaceData.emission = (half3)_EmissionColor.rgb;
+                #ifdef _EMISSION
+                    surfaceData.emission = (half3)_EmissionColor.rgb;
+                #else
+                    surfaceData.emission = half3(0.0h, 0.0h, 0.0h);
+                #endif
                 surfaceData.alpha = 1.0h;
                 surfaceData.clearCoatMask = clearcoatMask;
                 surfaceData.clearCoatSmoothness = clearcoatGloss;
 
                 half4 col = UniversalFragmentPBR(inputData, surfaceData);
 
-                // Clearcoat Fresnel rim reflection (position-correct probe + studio horizon sky sheen so curves pop sharply!)
-                half fresnel = (0.05h + 0.95h * pow(max(1.0h - ndv, 1e-5h), 3.6h)) * ((half)_FresnelRimBoost + 0.10h + wetFilm * 0.30h);
-                half3 reflDir = reflect(-viewDirWS, finalN);
-                half3 envSpec;
-                half hemiStr = lerp(0.75h, max(0.50h, (half)_AetherHemiReflectStrength), ctrl);
-                if (enableHemiRefl > 0.5h && ctrl > 0.5h && _AetherShaderTier < 0.5)
+                // Clearcoat Fresnel rim reflection (gated on clearcoat, reuses cachedMainLight & Forward+ probe UV)
+                half coatWeight = max(clearcoatMask, enableHemiRefl * enableClearcoat * 0.42h);
+                if (coatWeight > 0.01h)
                 {
-                    envSpec = AetherHemisphereEnv(reflDir, 1.0h - clearcoatGloss, rain) * hemiStr;
+                    half fresnel = (0.05h + 0.95h * pow(max(1.0h - ndv, 1e-5h), 3.6h)) * ((half)_FresnelRimBoost + 0.10h + wetFilm * 0.30h);
+                    half3 reflDir = reflect(-viewDirWS, finalN);
+                    half3 envSpec;
+                    half hemiStr = lerp(0.75h, max(0.50h, (half)_AetherHemiReflectStrength), ctrl);
+                    half coatRough = 1.0h - clearcoatGloss;
+                    if (enableHemiRefl > 0.5h && ctrl > 0.5h && _AetherShaderTier < 0.5)
+                    {
+                        envSpec = AetherHemisphereEnv(reflDir, coatRough, rain, cachedMainLight) * hemiStr;
+                    }
+                    else if (enableHemiRefl > 0.5h)
+                    {
+                        half3 probeSpec = GlossyEnvironmentReflection(reflDir, IN.positionWS, coatRough, lowerAo, inputData.normalizedScreenSpaceUV);
+                        half3 hemiSpec = AetherHemisphereEnv(reflDir, coatRough, rain, cachedMainLight) * hemiStr;
+                        envSpec = lerp(probeSpec, hemiSpec, 0.45h);
+                    }
+                    else
+                    {
+                        envSpec = GlossyEnvironmentReflection(reflDir, IN.positionWS, coatRough, lowerAo, inputData.normalizedScreenSpaceUV);
+                    }
+                    col.rgb += envSpec * fresnel * coatWeight;
                 }
-                else if (enableHemiRefl > 0.5h)
-                {
-                    half3 probeSpec = GlossyEnvironmentReflection(reflDir, IN.positionWS, 1.0h - clearcoatGloss, lowerAo);
-                    half3 hemiSpec = AetherHemisphereEnv(reflDir, 1.0h - clearcoatGloss, rain) * hemiStr;
-                    envSpec = lerp(probeSpec, hemiSpec, 0.45h);
-                }
-                else
-                {
-                    envSpec = GlossyEnvironmentReflection(reflDir, IN.positionWS, 1.0h - clearcoatGloss, lowerAo);
-                }
-                col.rgb += envSpec * fresnel * max(clearcoatMask, enableHemiRefl * 0.42h);
 
                 col.rgb = MixFog(col.rgb, inputData.fogCoord);
                 return col;
@@ -261,6 +283,7 @@ Shader "Aether/CarLivery_URP"
             #pragma vertex ShadowPassVertex
             #pragma fragment ShadowPassFragment
             #pragma multi_compile_instancing
+            #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
@@ -283,6 +306,7 @@ Shader "Aether/CarLivery_URP"
             CBUFFER_END
 
             float3 _LightDirection;
+            float3 _LightPosition;
 
             struct Attributes
             {
@@ -304,13 +328,85 @@ Shader "Aether/CarLivery_URP"
                 UNITY_TRANSFER_INSTANCE_ID(IN, OUT);
                 float3 posWS = TransformObjectToWorld(IN.positionOS.xyz);
                 float3 nrmWS = TransformObjectToWorldNormal(IN.normalOS);
-                OUT.positionCS = TransformWorldToHClip(ApplyShadowBias(posWS, nrmWS, _LightDirection));
+                #if _CASTING_PUNCTUAL_LIGHT_SHADOW
+                    float3 lightDirWS = normalize(_LightPosition - posWS);
+                #else
+                    float3 lightDirWS = _LightDirection;
+                #endif
+                float4 positionCS = TransformWorldToHClip(ApplyShadowBias(posWS, nrmWS, lightDirWS));
+                #if UNITY_REVERSED_Z
+                    positionCS.z = min(positionCS.z, positionCS.w * UNITY_NEAR_CLIP_VALUE);
+                #else
+                    positionCS.z = max(positionCS.z, positionCS.w * UNITY_NEAR_CLIP_VALUE);
+                #endif
+                OUT.positionCS = positionCS;
                 return OUT;
             }
 
             half4 ShadowPassFragment(Varyings IN) : SV_Target
             {
                 return 0;
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "DepthOnly"
+            Tags { "LightMode"="DepthOnly" }
+            ZWrite On
+            ColorMask R
+            Cull Back
+
+            HLSLPROGRAM
+            #pragma target 3.0
+            #pragma vertex DepthOnlyVertex
+            #pragma fragment DepthOnlyFragment
+            #pragma multi_compile_instancing
+
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+            CBUFFER_START(UnityPerMaterial)
+                float4 _BaseMap_ST;
+                float4 _BaseColor;
+                float4 _DirtColor;
+                float4 _EmissionColor;
+                float _BumpScale;
+                float _Metallic;
+                float _Smoothness;
+                float _ClearcoatMask;
+                float _ClearcoatSmoothness;
+                float _FlakeStrength;
+                float _FlakeScale;
+                float _FresnelRimBoost;
+                float _DirtAmount;
+            CBUFFER_END
+
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            Varyings DepthOnlyVertex(Attributes IN)
+            {
+                Varyings OUT;
+                UNITY_SETUP_INSTANCE_ID(IN);
+                UNITY_TRANSFER_INSTANCE_ID(IN, OUT);
+                OUT.positionCS = TransformObjectToHClip(IN.positionOS.xyz);
+                return OUT;
+            }
+
+            half DepthOnlyFragment(Varyings IN) : SV_Target
+            {
+                UNITY_SETUP_INSTANCE_ID(IN);
+                return IN.positionCS.z;
             }
             ENDHLSL
         }

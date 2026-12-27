@@ -149,30 +149,25 @@ namespace Aether.Hud
             }
         }
 
+        private static readonly float[] CornerStartAnglesRad = { 0f, Mathf.PI * 0.5f, Mathf.PI, Mathf.PI * 1.5f };
+
         private static int AddPerimeterPoints(VertexHelper vh, Rect r, float rad, int seg, Color32 col)
         {
             UIVertex v = UIVertex.simpleVert;
             v.color = col;
             int added = 0;
 
-            Vector2[] centers =
-            {
-                new Vector2(r.xMax - rad, r.yMax - rad),
-                new Vector2(r.xMin + rad, r.yMax - rad),
-                new Vector2(r.xMin + rad, r.yMin + rad),
-                new Vector2(r.xMax - rad, r.yMin + rad)
-            };
-
-            float[] startAngles = { 0f, 90f, 180f, 270f };
             for (int c = 0; c < 4; c++)
             {
-                float a0 = startAngles[c] * Mathf.Deg2Rad;
+                float cx = (c == 0 || c == 3) ? (r.xMax - rad) : (r.xMin + rad);
+                float cy = (c == 0 || c == 1) ? (r.yMax - rad) : (r.yMin + rad);
+                float a0 = CornerStartAnglesRad[c];
                 for (int s = 0; s <= seg; s++)
                 {
                     float a = a0 + (Mathf.PI * 0.5f) * (s / (float)seg);
                     v.position = new Vector3(
-                        centers[c].x + Mathf.Cos(a) * rad,
-                        centers[c].y + Mathf.Sin(a) * rad,
+                        cx + Mathf.Cos(a) * rad,
+                        cy + Mathf.Sin(a) * rad,
                         0f);
                     vh.AddVert(v);
                     added++;
@@ -201,7 +196,7 @@ namespace Aether.Hud
 
         public void PushSample(float gas, float brake, float clutch, float ffbAbs, float dt)
         {
-            const float samplePeriod = 1f / 50f;
+            float samplePeriod = Application.isMobilePlatform ? (1f / 30f) : (1f / 50f);
             sampleTimer += dt;
             if (sampleTimer < samplePeriod) return;
             sampleTimer -= samplePeriod;
@@ -213,7 +208,8 @@ namespace Aether.Hud
             ffbSamples[writeIndex] = Mathf.Clamp01(ffbAbs);
 
             writeIndex = (writeIndex + 1) % MaxSamples;
-            if (sampleCount < MaxSamples) sampleCount++;
+            int maxCap = Application.isMobilePlatform ? 150 : MaxSamples;
+            if (sampleCount < maxCap) sampleCount++;
 
             SetVerticesDirty();
         }
