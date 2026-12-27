@@ -459,12 +459,23 @@ namespace Aether.Driving
             Shader.SetGlobalFloat(GlobalRainIntensityId, Mathf.Clamp01(rain01));
             if (lightingCached)
             {
+                // Preserve Time-of-Day darkness: scale storm overcast colors by current dry ambient luminance (prevents night turning grey!)
+                float dryLum = 0.2126f * dryAmbientSky.r + 0.7152f * dryAmbientSky.g + 0.0722f * dryAmbientSky.b;
+                float todScale = Mathf.Clamp(dryLum / 0.45f, 0.12f, 1.0f);
+                float nightFactor = Mathf.Clamp01(Shader.GetGlobalFloat("_AetherNightFactor"));
+                todScale = Mathf.Min(todScale, Mathf.Lerp(1.0f, 0.18f, nightFactor));
+
                 if (rain01 > 0.01f || wet01 > 0.01f)
                 {
                     RenderSettings.fog = true;
                     RenderSettings.fogMode = FogMode.ExponentialSquared;
                     float mist = Mathf.Clamp01(rain01 * 0.85f + wet01 * 0.15f);
-                    RenderSettings.fogColor = Color.Lerp(dryFogColor, heavyRainFogColor, mist);
+                    Color scaledRainFog = new Color(
+                        heavyRainFogColor.r * todScale,
+                        heavyRainFogColor.g * todScale,
+                        heavyRainFogColor.b * todScale,
+                        1f);
+                    RenderSettings.fogColor = Color.Lerp(dryFogColor, scaledRainFog, mist);
                     RenderSettings.fogDensity = Mathf.Lerp(dryFogEnabled ? dryFogDensity : 0.0002f, heavyRainFogDensity, mist);
                 }
                 else
@@ -475,10 +486,10 @@ namespace Aether.Driving
                     RenderSettings.fogDensity = dryFogDensity;
                 }
 
-                // Dramatic luminous cool-slate overcast ambient (keeps wet bodywork & kerbs readable instead of flat mud)
-                Color stormSky = new Color(0.46f, 0.52f, 0.60f, 1f);
-                Color stormEq = new Color(0.36f, 0.41f, 0.47f, 1f);
-                Color stormGnd = new Color(0.20f, 0.22f, 0.25f, 1f);
+                // Dramatic luminous cool-slate overcast ambient (scaled by ToD luminance)
+                Color stormSky = new Color(0.46f * todScale, 0.52f * todScale, 0.60f * todScale, 1f);
+                Color stormEq = new Color(0.36f * todScale, 0.41f * todScale, 0.47f * todScale, 1f);
+                Color stormGnd = new Color(0.20f * todScale, 0.22f * todScale, 0.25f * todScale, 1f);
                 RenderSettings.ambientSkyColor = Color.Lerp(dryAmbientSky, stormSky, rain01);
                 RenderSettings.ambientEquatorColor = Color.Lerp(dryAmbientEquator, stormEq, rain01);
                 RenderSettings.ambientGroundColor = Color.Lerp(dryAmbientGround, stormGnd, rain01);
@@ -495,8 +506,8 @@ namespace Aether.Driving
                 // Dramatic Spa/Silverstone overcast storm skybox transition (never mutates shared asset!)
                 if (runtimeSkyboxInstance != null)
                 {
-                    Color stormTint = new Color(0.34f, 0.38f, 0.44f, 1f);
-                    Color stormGround = new Color(0.16f, 0.18f, 0.20f, 1f);
+                    Color stormTint = new Color(0.34f * todScale, 0.38f * todScale, 0.44f * todScale, 1f);
+                    Color stormGround = new Color(0.16f * todScale, 0.18f * todScale, 0.20f * todScale, 1f);
                     runtimeSkyboxInstance.SetColor(SkyTintId, Color.Lerp(drySkyTint, stormTint, rain01));
                     if (runtimeSkyboxInstance.HasProperty(SkyGroundColorId))
                         runtimeSkyboxInstance.SetColor(SkyGroundColorId, Color.Lerp(drySkyGround, stormGround, rain01));

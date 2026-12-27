@@ -76,7 +76,7 @@ Shader "Aether/UI/Texture2DArrayHUD"
                 float4 positionHCS : SV_POSITION;
                 half4  color       : COLOR;
                 float2 uv          : TEXCOORD0;
-                float  slice       : TEXCOORD1;
+                nointerpolation float slice : TEXCOORD1;
                 float2 localPos    : TEXCOORD2;
             };
 
@@ -94,7 +94,8 @@ Shader "Aether/UI/Texture2DArrayHUD"
 
             half4 frag(Varyings IN) : SV_Target
             {
-                half4 texCol = SAMPLE_TEXTURE2D_ARRAY(_MainTexArray, sampler_MainTexArray, IN.uv, (int)round(IN.slice));
+                int idx = max(0, (int)round(IN.slice));
+                half4 texCol = SAMPLE_TEXTURE2D_ARRAY(_MainTexArray, sampler_MainTexArray, IN.uv, idx);
                 half4 finalCol = texCol * IN.color;
                 #ifdef UNITY_UI_CLIP_RECT
                     half2 inside = step(_ClipRect.xy, IN.localPos) * step(IN.localPos, _ClipRect.zw);
@@ -106,4 +107,5 @@ Shader "Aether/UI/Texture2DArrayHUD"
             ENDHLSL
         }
     }
+    FallBack Off
 }

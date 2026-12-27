@@ -283,8 +283,15 @@ namespace Aether.EditorTools
                                 indices[k] = (int)br.ReadUInt32();
 
                             submeshIndices.Add(indices);
-                            int clampedMat = Mathf.Clamp(matIdx, 0, resolvedMaterials.Length - 1);
-                            submeshMats.Add(resolvedMaterials[clampedMat]);
+                            if (resolvedMaterials != null && resolvedMaterials.Length > 0)
+                            {
+                                int clampedMat = Mathf.Clamp(matIdx, 0, resolvedMaterials.Length - 1);
+                                submeshMats.Add(resolvedMaterials[clampedMat]);
+                            }
+                            else
+                            {
+                                submeshMats.Add(null);
+                            }
                         }
 
                         Mesh mesh = new Mesh

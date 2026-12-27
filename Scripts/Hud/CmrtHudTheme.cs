@@ -88,6 +88,21 @@ namespace Aether.Hud
 
         private static readonly System.Collections.Generic.Dictionary<string, Sprite> CachedFallbackSprites =
             new System.Collections.Generic.Dictionary<string, Sprite>();
+        private static readonly System.Collections.Generic.List<Sprite> RuntimeCreatedSprites =
+            new System.Collections.Generic.List<Sprite>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        public static void ClearSpriteCache()
+        {
+            for (int i = 0; i < RuntimeCreatedSprites.Count; i++)
+            {
+                if (RuntimeCreatedSprites[i] != null)
+                    Object.Destroy(RuntimeCreatedSprites[i]);
+            }
+            RuntimeCreatedSprites.Clear();
+            CachedFallbackSprites.Clear();
+            cachedFallbackFont = null;
+        }
 
         public static Sprite LoadSprite(string resourceName)
         {
@@ -110,6 +125,7 @@ namespace Aether.Hud
                 new Rect(0f, 0f, tex.width, tex.height),
                 new Vector2(0.5f, 0.5f),
                 100f);
+            RuntimeCreatedSprites.Add(created);
             CachedFallbackSprites[resourceName] = created;
             return created;
         }
@@ -175,10 +191,6 @@ namespace Aether.Hud
             if (cachedFallbackFont == null)
             {
                 cachedFallbackFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-                if (cachedFallbackFont == null)
-                {
-                    cachedFallbackFont = Font.CreateDynamicFontFromOSFont("Arial", 16);
-                }
             }
             return cachedFallbackFont;
         }

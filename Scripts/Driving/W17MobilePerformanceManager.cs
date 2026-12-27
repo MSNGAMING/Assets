@@ -139,14 +139,16 @@ namespace Aether.Driving
                 (QualitySettings.renderPipeline as UniversalRenderPipelineAsset);
             QualitySettings.globalTextureMipmapLimit = Application.isMobilePlatform ? Mathf.Max(0, mipLimit) : 0;
             QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
+#if !UNITY_EDITOR
             if (urp != null)
             {
-                // Desktop/Editor stays 1.0x crisp native; mobile scales 3D pass cleanly while keeping Canvas HUD 100% native-res
+                // Desktop stays 1.0x crisp native; mobile scales 3D pass cleanly while keeping Canvas HUD 100% native-res
                 urp.renderScale = Application.isMobilePlatform ? Mathf.Clamp(mobileRenderScale, 0.65f, 1.0f) : 1.0f;
                 urp.shadowDistance = Application.isMobilePlatform ? shadowDist : Mathf.Max(shadowDist, 140f);
                 urp.shadowCascadeCount = Application.isMobilePlatform ? Mathf.Clamp(cascades, 1, 4) : 4;
                 urp.msaaSampleCount = Application.isMobilePlatform ? (msaa <= 0 ? 1 : msaa) : 4;
             }
+#endif
         }
 
         private static void ApplySphericalCullDistances(float foliageDistM, float propsDistM)

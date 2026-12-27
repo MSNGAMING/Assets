@@ -20,7 +20,7 @@ namespace Aether.Pipeline
 
         [Header("Spatial Grid PVS Topology")]
         [SerializeField, Range(60f, 320f)] private float cellSizeM = 160f;
-        [SerializeField, Range(120f, 2000f)] private float horizonVisibilityRadiusM = 900f;
+        [SerializeField, Range(300f, 3000f)] private float horizonVisibilityRadiusM = 1800f;
         [SerializeField, Range(40f, 300f)] private float alwaysVisibleLargeMeshRadiusM = 110f;
 
         private readonly Dictionary<long, int> cellKeyToIndex = new Dictionary<long, int>(128);
@@ -42,6 +42,16 @@ namespace Aether.Pipeline
         {
             if (autoBuildOnStart)
                 BuildPvsIndex();
+        }
+
+        private void OnDisable()
+        {
+            RevealAllSectors();
+        }
+
+        private void OnDestroy()
+        {
+            RevealAllSectors();
         }
 
         private static long PackCellKey(int cx, int cz) => ((long)cx << 32) | (uint)cz;
@@ -102,7 +112,7 @@ namespace Aether.Pipeline
                 if (radius >= alwaysVisibleLargeMeshRadiusM)
                     continue;
 
-                // Only cull decorative props/buildings/trees — never sky, road, tarmac, kerbs, runoff, terrain, or track sheets
+                // Only cull decorative props/buildings/trees — never sky, road, tarmac, kerbs, runoff, terrain, or track structures
                 string lowName = r.gameObject.name.ToLowerInvariant();
                 if (lowName.Contains("sky") || lowName.Contains("road") || lowName.Contains("asphalt") ||
                     lowName.Contains("track") || lowName.Contains("tarmac") || lowName.Contains("kerb") ||
@@ -112,7 +122,9 @@ namespace Aether.Pipeline
                     lowName.Contains("terrain") || lowName.Contains("ground") || lowName.Contains("surface") ||
                     lowName.Contains("mountain") || lowName.Contains("hill") || lowName.Contains("wall") ||
                     lowName.Contains("barrier") || lowName.Contains("armco") || lowName.Contains("guardrail") ||
-                    lowName.Contains("nord"))
+                    lowName.Contains("skid") || lowName.Contains("groove") || lowName.Contains("grid") ||
+                    lowName.Contains("bridge") || lowName.Contains("tunnel") || lowName.Contains("gantry") ||
+                    lowName.Contains("fence") || lowName.Contains("tecpro") || lowName.Contains("tyre"))
                     continue;
 
                 long key = PackCellKey(GetCellCoord(b.center.x), GetCellCoord(b.center.z));
@@ -222,11 +234,14 @@ namespace Aether.Pipeline
 
         private int ResolveNearestCellIndex(long cellKey, Vector3 worldPos)
         {
+            if (cellKeyToIndex.Count == 0)
+                return -1;
+
             if (cellKeyToIndex.TryGetValue(cellKey, out int exact))
                 return exact;
 
             // If camera is in an empty cell (e.g. pit straight / grass), find closest populated cell
-            int bestIdx = 0;
+            int bestIdx = -1;
             float bestDistSq = float.MaxValue;
             int cx = GetCellCoord(worldPos.x);
             int cz = GetCellCoord(worldPos.z);
@@ -265,6 +280,9 @@ namespace Aether.Pipeline
 
         private void ApplySectorVisibility(int viewerSector)
         {
+            if (visibilityMatrix == null || sectorRenderers == null || viewerSector < 0 || viewerSector >= visibilityMatrix.Length)
+                return;
+
             lastViewerSector = viewerSector;
             bool[] row = visibilityMatrix[viewerSector];
             int visCount = 0;

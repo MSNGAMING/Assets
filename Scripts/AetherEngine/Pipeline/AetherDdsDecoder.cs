@@ -81,8 +81,11 @@ namespace Aether.Pipeline
         private static Texture2D DecodeDds(byte[] data, string debugName, bool isNormalMap, bool makeNoLongerReadable, out string formatInfo)
         {
             formatInfo = "DDS";
+            if (data.Length < 128) return null;
+            uint ddsFlags = BitConverter.ToUInt32(data, 8);
             int height = BitConverter.ToInt32(data, 12);
             int width = BitConverter.ToInt32(data, 16);
+            uint pitchOrLinear = BitConverter.ToUInt32(data, 20);
             if (width <= 0 || height <= 0 || width > 4096 || height > 4096)
                 return null;
 
@@ -104,6 +107,15 @@ namespace Aether.Pipeline
                 dataOffset = 148;
             }
 
+            bool isLinear = isNormalMap ||
+                            dxgiFormat == 28 || dxgiFormat == 71 || dxgiFormat == 74 ||
+                            dxgiFormat == 77 || dxgiFormat == 80 || dxgiFormat == 83 || dxgiFormat == 87;
+
+            int rowPitch = ((ddsFlags & 0x8u) != 0 && pitchOrLinear > 0) ? (int)pitchOrLinear : 0;
+            int bw = (width + 3) >> 2;
+            int bh = (height + 3) >> 2;
+            long avail = data.Length - dataOffset;
+
             Color32[] pixels = new Color32[width * height];
             bool decoded = false;
 
@@ -111,30 +123,35 @@ namespace Aether.Pipeline
             {
                 if (fourCC == FOURCC_DXT1 || dxgiFormat == 71 || dxgiFormat == 72)
                 {
+                    if (avail < (long)bw * bh * 8L) { Debug.LogError($"[AetherDdsDecoder] Truncated BC1 '{debugName}'."); return null; }
                     formatInfo = "DDS/BC1(DXT1)";
                     DecodeBc1(data, dataOffset, width, height, pixels);
                     decoded = true;
                 }
                 else if (fourCC == FOURCC_DXT3 || dxgiFormat == 74 || dxgiFormat == 75)
                 {
+                    if (avail < (long)bw * bh * 16L) { Debug.LogError($"[AetherDdsDecoder] Truncated BC2 '{debugName}'."); return null; }
                     formatInfo = "DDS/BC2(DXT3)";
                     DecodeBc2(data, dataOffset, width, height, pixels);
                     decoded = true;
                 }
                 else if (fourCC == FOURCC_DXT5 || dxgiFormat == 77 || dxgiFormat == 78)
                 {
+                    if (avail < (long)bw * bh * 16L) { Debug.LogError($"[AetherDdsDecoder] Truncated BC3 '{debugName}'."); return null; }
                     formatInfo = "DDS/BC3(DXT5)";
                     DecodeBc3(data, dataOffset, width, height, pixels);
                     decoded = true;
                 }
                 else if (fourCC == FOURCC_ATI1 || fourCC == FOURCC_BC4U || dxgiFormat == 80)
                 {
+                    if (avail < (long)bw * bh * 8L) { Debug.LogError($"[AetherDdsDecoder] Truncated BC4 '{debugName}'."); return null; }
                     formatInfo = "DDS/BC4(ATI1)";
                     DecodeBc4(data, dataOffset, width, height, pixels);
                     decoded = true;
                 }
                 else if (fourCC == FOURCC_ATI2 || fourCC == FOURCC_BC5U || dxgiFormat == 83)
                 {
+                    if (avail < (long)bw * bh * 16L) { Debug.LogError($"[AetherDdsDecoder] Truncated BC5 '{debugName}'."); return null; }
                     formatInfo = "DDS/BC5(ATI2)";
                     DecodeBc5(data, dataOffset, width, height, pixels, isNormalMap);
                     decoded = true;
@@ -142,33 +159,35 @@ namespace Aether.Pipeline
                 else if (dxgiFormat == 28 || dxgiFormat == 29) // R8G8B8A8_UNORM(_SRGB)
                 {
                     formatInfo = "DDS/DX10_RGBA8";
-                    DecodeUncompressed(data, dataOffset, width, height, 32, 0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000, pixels);
+                    DecodeUncompressed(data, dataOffset, width, height, 32, rowPitch, 0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000, false, pixels);
                     decoded = true;
                 }
                 else if (dxgiFormat == 87 || dxgiFormat == 91) // B8G8R8A8_UNORM(_SRGB)
                 {
                     formatInfo = "DDS/DX10_BGRA8";
-                    DecodeUncompressed(data, dataOffset, width, height, 32, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000, pixels);
+                    DecodeUncompressed(data, dataOffset, width, height, 32, rowPitch, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000, false, pixels);
                     decoded = true;
                 }
             }
-            else if ((pfFlags & DDPF_RGB) != 0 || (pfFlags & DDPF_LUMINANCE) != 0)
+            else if ((pfFlags & DDPF_RGB) != 0 || (pfFlags & DDPF_LUMINANCE) != 0 || (pfFlags & 0x2u) != 0)
             {
-                formatInfo = $"DDS/Uncompressed_{rgbBitCount}bit";
-                DecodeUncompressed(data, dataOffset, width, height, rgbBitCount, rMask, gMask, bMask, aMask, pixels);
+                bool isAlphaOnly = (pfFlags & 0x2u) != 0 && (pfFlags & (DDPF_RGB | DDPF_LUMINANCE)) == 0;
+                formatInfo = isAlphaOnly ? $"DDS/Alpha_{rgbBitCount}bit" : $"DDS/Uncompressed_{rgbBitCount}bit";
+                DecodeUncompressed(data, dataOffset, width, height, rgbBitCount, rowPitch, rMask, gMask, bMask, aMask, isAlphaOnly, pixels);
                 decoded = true;
             }
 
             if (!decoded)
             {
                 formatInfo = $"DDS/Unsupported(FourCC=0x{fourCC:X8},DXGI={dxgiFormat})";
+                Debug.LogWarning($"[AetherDdsDecoder] Unsupported DDS '{debugName}': {formatInfo}");
                 return null;
             }
 
             // Flip Y so DDS top-down image becomes Unity bottom-up Texture2D
             FlipVerticalInPlace(pixels, width, height);
 
-            Texture2D tex = new Texture2D(width, height, TextureFormat.RGBA32, mipChain: true, linear: isNormalMap);
+            Texture2D tex = new Texture2D(width, height, TextureFormat.RGBA32, mipChain: true, linear: isLinear);
             tex.name = debugName;
             tex.SetPixels32(pixels);
             tex.Apply(updateMipmaps: true, makeNoLongerReadable: makeNoLongerReadable);
@@ -452,38 +471,57 @@ namespace Aether.Pipeline
             }
         }
 
-        private static void DecodeUncompressed(byte[] data, int offset, int width, int height, uint bpp, uint rMask, uint gMask, uint bMask, uint aMask, Color32[] dst)
+        private static void DecodeUncompressed(byte[] data, int offset, int width, int height, uint bpp, int rowPitch, uint rMask, uint gMask, uint bMask, uint aMask, bool isAlphaOnly, Color32[] dst)
         {
             int bytesPerPixel = Math.Max(1, (int)(bpp / 8));
+            int stride = rowPitch > 0 ? Math.Max(rowPitch, width * bytesPerPixel) : width * bytesPerPixel;
             int rShift = TrailingZeros(rMask);
             int gShift = TrailingZeros(gMask);
             int bShift = TrailingZeros(bMask);
             int aShift = TrailingZeros(aMask);
+            uint rMax = rMask != 0 ? (rMask >> rShift) : 0u;
+            uint gMax = gMask != 0 ? (gMask >> gShift) : 0u;
+            uint bMax = bMask != 0 ? (bMask >> bShift) : 0u;
+            uint aMax = aMask != 0 ? (aMask >> aShift) : 0u;
 
-            int pos = offset;
-            int count = width * height;
-            for (int i = 0; i < count; i++)
+            for (int y = 0; y < height; y++)
             {
-                if (pos + bytesPerPixel > data.Length) break;
-                uint px = 0;
-                for (int k = 0; k < bytesPerPixel; k++)
-                    px |= (uint)data[pos + k] << (k * 8);
-                pos += bytesPerPixel;
+                int rowPos = offset + y * stride;
+                int rowDst = y * width;
+                for (int x = 0; x < width; x++)
+                {
+                    int pos = rowPos + x * bytesPerPixel;
+                    if (pos + bytesPerPixel > data.Length) return;
+                    uint px = 0;
+                    for (int k = 0; k < bytesPerPixel; k++)
+                        px |= (uint)data[pos + k] << (k * 8);
 
-                if (bytesPerPixel == 1)
-                {
-                    byte l = (byte)(px & 0xFF);
-                    dst[i] = new Color32(l, l, l, 255);
-                }
-                else
-                {
-                    byte r = rMask != 0 ? (byte)((px & rMask) >> rShift) : (byte)0;
-                    byte g = gMask != 0 ? (byte)((px & gMask) >> gShift) : r;
-                    byte b = bMask != 0 ? (byte)((px & bMask) >> bShift) : r;
-                    byte a = aMask != 0 ? (byte)((px & aMask) >> aShift) : (byte)255;
-                    dst[i] = new Color32(r, g, b, a);
+                    if (isAlphaOnly)
+                    {
+                        byte aOnly = aMax > 0 ? RescaleChannel((px & aMask) >> aShift, aMax) : (byte)(px & 0xFF);
+                        dst[rowDst + x] = new Color32(255, 255, 255, aOnly);
+                    }
+                    else if (bytesPerPixel == 1)
+                    {
+                        byte l = (byte)(px & 0xFF);
+                        dst[rowDst + x] = new Color32(l, l, l, 255);
+                    }
+                    else
+                    {
+                        byte r = rMax > 0 ? RescaleChannel((px & rMask) >> rShift, rMax) : (byte)0;
+                        byte g = gMax > 0 ? RescaleChannel((px & gMask) >> gShift, gMax) : r;
+                        byte b = bMax > 0 ? RescaleChannel((px & bMask) >> bShift, bMax) : r;
+                        byte a = aMax > 0 ? RescaleChannel((px & aMask) >> aShift, aMax) : (byte)255;
+                        dst[rowDst + x] = new Color32(r, g, b, a);
+                    }
                 }
             }
+        }
+
+        private static byte RescaleChannel(uint value, uint maxVal)
+        {
+            if (maxVal == 255u) return (byte)value;
+            return (byte)(((ulong)value * 255UL + (maxVal >> 1)) / maxVal);
         }
 
         private static int TrailingZeros(uint mask)

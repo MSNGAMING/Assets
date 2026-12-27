@@ -76,70 +76,74 @@ namespace Aether.Pipeline
             string dir = Path.GetDirectoryName(filePath);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
-            using FileStream fs = File.Create(filePath);
-            using BinaryWriter bw = new BinaryWriter(fs, Encoding.UTF8, leaveOpen: false);
-
-            bw.Write(MAGIC);
-            bw.Write(VERSION);
-            bw.Write((byte)manifest.assetKind);
-            bw.Write(manifest.assetName ?? string.Empty);
-            bw.Write(manifest.kn5Version);
-            bw.Write(manifest.meshCount);
-            bw.Write(manifest.materialCount);
-            bw.Write(manifest.textureCount);
-            bw.Write(manifest.physicsColliderCount);
-
-            // Car kinematics block
-            AetherCarKinematicsRecord ck = manifest.carKinematics;
-            WriteVec3(bw, ck.WheelHubFL);
-            WriteVec3(bw, ck.WheelHubFR);
-            WriteVec3(bw, ck.WheelHubRL);
-            WriteVec3(bw, ck.WheelHubRR);
-            bw.Write(ck.FrontWheelRadiusM);
-            bw.Write(ck.RearWheelRadiusM);
-            bw.Write(ck.WheelbaseM);
-            bw.Write(ck.FrontTrackWidthM);
-            bw.Write(ck.RearTrackWidthM);
-            WriteVec3(bw, ck.SteeringWheelPivotLocal);
-            WriteVec3(bw, ck.DriverSeatAnchorLocal);
-
-            // Surface physics records
-            bw.Write(manifest.surfaces.Count);
-            for (int i = 0; i < manifest.surfaces.Count; i++)
+            string tmpPath = filePath + ".tmp";
+            using (FileStream fs = File.Create(tmpPath))
+            using (BinaryWriter bw = new BinaryWriter(fs, Encoding.UTF8, leaveOpen: false))
             {
-                AetherSurfacePhysicsRecord s = manifest.surfaces[i];
-                bw.Write(s.Prefix ?? string.Empty);
-                bw.Write(s.Friction);
-                bw.Write(s.Damping);
-                bw.Write(s.DirtAdditive);
-                bw.Write(s.VibrationGain);
-                bw.Write(s.VibrationLength);
-                bw.Write(s.IsValidTrack);
-                bw.Write(s.IsPitlane);
-            }
+                bw.Write(MAGIC);
+                bw.Write(VERSION);
+                bw.Write((byte)manifest.assetKind);
+                bw.Write(manifest.assetName ?? string.Empty);
+                bw.Write(manifest.kn5Version);
+                bw.Write(manifest.meshCount);
+                bw.Write(manifest.materialCount);
+                bw.Write(manifest.textureCount);
+                bw.Write(manifest.physicsColliderCount);
 
-            // Timing gates
-            bw.Write(manifest.timingGates.Count);
-            for (int i = 0; i < manifest.timingGates.Count; i++)
-            {
-                AetherTimingGateRecord g = manifest.timingGates[i];
-                bw.Write(g.Name ?? string.Empty);
-                WriteVec3(bw, g.Center);
-                WriteVec3(bw, g.Forward);
-                bw.Write(g.WidthMeters);
-                bw.Write(g.SectorIndex);
-            }
+                // Car kinematics block
+                AetherCarKinematicsRecord ck = manifest.carKinematics;
+                WriteVec3(bw, ck.WheelHubFL);
+                WriteVec3(bw, ck.WheelHubFR);
+                WriteVec3(bw, ck.WheelHubRL);
+                WriteVec3(bw, ck.WheelHubRR);
+                bw.Write(ck.FrontWheelRadiusM);
+                bw.Write(ck.RearWheelRadiusM);
+                bw.Write(ck.WheelbaseM);
+                bw.Write(ck.FrontTrackWidthM);
+                bw.Write(ck.RearTrackWidthM);
+                WriteVec3(bw, ck.SteeringWheelPivotLocal);
+                WriteVec3(bw, ck.DriverSeatAnchorLocal);
 
-            // Spawn poses
-            bw.Write(manifest.spawnPoses.Count);
-            for (int i = 0; i < manifest.spawnPoses.Count; i++)
-            {
-                AetherSpawnPoseRecord sp = manifest.spawnPoses[i];
-                bw.Write(sp.Name ?? string.Empty);
-                WriteVec3(bw, sp.Position);
-                WriteQuat(bw, sp.Rotation);
-                bw.Write(sp.IsPitBox);
+                // Surface physics records
+                bw.Write(manifest.surfaces.Count);
+                for (int i = 0; i < manifest.surfaces.Count; i++)
+                {
+                    AetherSurfacePhysicsRecord s = manifest.surfaces[i];
+                    bw.Write(s.Prefix ?? string.Empty);
+                    bw.Write(s.Friction);
+                    bw.Write(s.Damping);
+                    bw.Write(s.DirtAdditive);
+                    bw.Write(s.VibrationGain);
+                    bw.Write(s.VibrationLength);
+                    bw.Write(s.IsValidTrack);
+                    bw.Write(s.IsPitlane);
+                }
+
+                // Timing gates
+                bw.Write(manifest.timingGates.Count);
+                for (int i = 0; i < manifest.timingGates.Count; i++)
+                {
+                    AetherTimingGateRecord g = manifest.timingGates[i];
+                    bw.Write(g.Name ?? string.Empty);
+                    WriteVec3(bw, g.Center);
+                    WriteVec3(bw, g.Forward);
+                    bw.Write(g.WidthMeters);
+                    bw.Write(g.SectorIndex);
+                }
+
+                // Spawn poses
+                bw.Write(manifest.spawnPoses.Count);
+                for (int i = 0; i < manifest.spawnPoses.Count; i++)
+                {
+                    AetherSpawnPoseRecord sp = manifest.spawnPoses[i];
+                    bw.Write(sp.Name ?? string.Empty);
+                    WriteVec3(bw, sp.Position);
+                    WriteQuat(bw, sp.Rotation);
+                    bw.Write(sp.IsPitBox);
+                }
             }
+            if (File.Exists(filePath)) File.Delete(filePath);
+            File.Move(tmpPath, filePath);
         }
 
         public static bool TryReadPackage(string filePath, AetherCompiledAssetManifest target)
@@ -148,11 +152,12 @@ namespace Aether.Pipeline
                 return false;
 
             using FileStream fs = File.OpenRead(filePath);
+            if (fs.Length < 6) return false;
             using BinaryReader br = new BinaryReader(fs, Encoding.UTF8, leaveOpen: false);
 
             if (br.ReadUInt32() != MAGIC) return false;
             ushort ver = br.ReadUInt16();
-            if (ver < 300) return false;
+            if (ver < 300 || ver > VERSION) return false;
 
             target.assetKind = (AetherAssetKind)br.ReadByte();
             target.assetName = br.ReadString();
@@ -179,6 +184,8 @@ namespace Aether.Pipeline
 
             target.surfaces.Clear();
             int sCount = br.ReadInt32();
+            if (sCount < 0 || sCount > 4096 || (long)sCount * 22L > fs.Length - fs.Position)
+                return false;
             for (int i = 0; i < sCount; i++)
             {
                 target.surfaces.Add(new AetherSurfacePhysicsRecord
@@ -196,6 +203,8 @@ namespace Aether.Pipeline
 
             target.timingGates.Clear();
             int gCount = br.ReadInt32();
+            if (gCount < 0 || gCount > 1024 || (long)gCount * 33L > fs.Length - fs.Position)
+                return false;
             for (int i = 0; i < gCount; i++)
             {
                 target.timingGates.Add(new AetherTimingGateRecord
@@ -210,6 +219,8 @@ namespace Aether.Pipeline
 
             target.spawnPoses.Clear();
             int spCount = br.ReadInt32();
+            if (spCount < 0 || spCount > 1024 || (long)spCount * 30L > fs.Length - fs.Position)
+                return false;
             for (int i = 0; i < spCount; i++)
             {
                 target.spawnPoses.Add(new AetherSpawnPoseRecord

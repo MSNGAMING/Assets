@@ -463,8 +463,8 @@ namespace Aether.EditorTools
 
         /// <summary>
         /// Upgrades steering_wheel textures right inside Unity (no Blender re-export needed)
-        /// to crisp 2048px Aniso-16, mipMapBias -0.5, Uncompressed PC / ASTC 4x4 Android so
-        /// rotary dials, LED labels, and carbon weave look razor-sharp in cockpit view.
+        /// to crisp 1024px Aniso-8, mipMapBias 0, BC7 PC / ASTC 4x4 (Q=80) Android/iOS so
+        /// rotary dials, LED labels, and carbon weave stay sharp without wasting VRAM.
         /// </summary>
         private static void UpgradeSteeringWheelTexturesToHeroFidelity(Material mat)
         {
@@ -482,11 +482,12 @@ namespace Aether.EditorTools
 
                 bool dirty = false;
                 bool isBase = props[i] == "_BaseMap";
+                bool isNormal = props[i] == "_BumpMap";
                 TextureImporterSettings tis = new TextureImporterSettings();
                 ti.ReadTextureSettings(tis);
-                if (Mathf.Abs(tis.mipmapBias - (-0.5f)) > 0.05f)
+                if (Mathf.Abs(tis.mipmapBias) > 0.01f)
                 {
-                    tis.mipmapBias = -0.5f;
+                    tis.mipmapBias = 0f;
                     ti.SetTextureSettings(tis);
                     dirty = true;
                 }
@@ -496,24 +497,42 @@ namespace Aether.EditorTools
                     ti.alphaIsTransparency = false;
                     dirty = true;
                 }
-                if (ti.maxTextureSize < 2048) { ti.maxTextureSize = 2048; dirty = true; }
-                if (ti.anisoLevel != 16) { ti.anisoLevel = 16; dirty = true; }
+                if (ti.maxTextureSize != 1024) { ti.maxTextureSize = 1024; dirty = true; }
+                if (ti.anisoLevel != 8) { ti.anisoLevel = 8; dirty = true; }
                 if (ti.filterMode != FilterMode.Trilinear) { ti.filterMode = FilterMode.Trilinear; dirty = true; }
-                if (ti.textureCompression != TextureImporterCompression.Uncompressed)
+                if (ti.textureCompression != TextureImporterCompression.Compressed)
                 {
-                    ti.textureCompression = TextureImporterCompression.Uncompressed;
+                    ti.textureCompression = TextureImporterCompression.Compressed;
+                    dirty = true;
+                }
+                if (ti.isReadable) { ti.isReadable = false; dirty = true; }
+                if (!ti.streamingMipmaps) { ti.streamingMipmaps = true; dirty = true; }
+
+                TextureImporterPlatformSettings pcPs = ti.GetPlatformTextureSettings("Standalone");
+                TextureImporterFormat pcFmt = isNormal ? TextureImporterFormat.BC5 : TextureImporterFormat.BC7;
+                if (!pcPs.overridden || pcPs.format != pcFmt || pcPs.maxTextureSize != 1024 || pcPs.compressionQuality != 80)
+                {
+                    pcPs.name = "Standalone";
+                    pcPs.overridden = true;
+                    pcPs.maxTextureSize = 1024;
+                    pcPs.format = pcFmt;
+                    pcPs.compressionQuality = 80;
+                    pcPs.textureCompression = TextureImporterCompression.Compressed;
+                    ti.SetPlatformTextureSettings(pcPs);
                     dirty = true;
                 }
 
                 foreach (string plat in new[] { "Android", "iPhone" })
                 {
                     TextureImporterPlatformSettings ps = ti.GetPlatformTextureSettings(plat);
-                    if (!ps.overridden || ps.format != TextureImporterFormat.ASTC_4x4 || ps.maxTextureSize < 2048 || ps.compressionQuality < 100)
+                    if (!ps.overridden || ps.format != TextureImporterFormat.ASTC_4x4 || ps.maxTextureSize != 1024 || ps.compressionQuality != 80)
                     {
+                        ps.name = plat;
                         ps.overridden = true;
-                        ps.maxTextureSize = 2048;
+                        ps.maxTextureSize = 1024;
                         ps.format = TextureImporterFormat.ASTC_4x4;
-                        ps.compressionQuality = 100;
+                        ps.compressionQuality = 80;
+                        ps.textureCompression = TextureImporterCompression.Compressed;
                         ti.SetPlatformTextureSettings(ps);
                         dirty = true;
                     }

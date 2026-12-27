@@ -71,6 +71,8 @@ namespace Aether.Sim
         private AudioSource mgukInverterSource;
         private AudioSource gearboxWhineSource;
         private AudioSource oneShotSource;
+        private AudioSource startupSource;
+        private Transform audioRigRoot;
         private AudioClip[] backfireClips;
         private AudioClip turboFlutterClip;
         private AudioClip proceduralMgukClip;
@@ -115,6 +117,11 @@ namespace Aether.Sim
                 loadedAetherPack.Dispose();
                 loadedAetherPack = null;
             }
+            if (audioRigRoot != null)
+            {
+                Destroy(audioRigRoot.gameObject);
+                audioRigRoot = null;
+            }
         }
 
         public bool TryInitializeFromAetherPack(string overrideResourcePath = null)
@@ -127,6 +134,17 @@ namespace Aether.Sim
             if (pack == null || pack.Mapping == null || pack.Clips.Count == 0)
                 return false;
 
+            if (loadedAetherPack != null)
+            {
+                loadedAetherPack.Dispose();
+                loadedAetherPack = null;
+            }
+            if (audioRigRoot != null)
+            {
+                Destroy(audioRigRoot.gameObject);
+                audioRigRoot = null;
+            }
+
             loadedAetherPack = pack;
             enableBackfires = pack.Mapping.enableBackfires;
             masterVolume = pack.Mapping.masterVolume;
@@ -134,6 +152,7 @@ namespace Aether.Sim
 
             Transform audioRoot = new GameObject("AetherAudioPack_Rig_" + pack.Mapping.carId).transform;
             audioRoot.SetParent(transform, false);
+            audioRigRoot = audioRoot;
 
             var onList = new List<FmodTriggerRegion>();
             var offList = new List<FmodTriggerRegion>();
@@ -144,6 +163,11 @@ namespace Aether.Sim
             oneShotSource.spatialBlend = 0f;
             oneShotSource.panStereo = 0f;
             oneShotSource.playOnAwake = false;
+
+            startupSource = audioRoot.gameObject.AddComponent<AudioSource>();
+            startupSource.spatialBlend = 0f;
+            startupSource.panStereo = 0f;
+            startupSource.playOnAwake = false;
 
             foreach (AetherClipMapping m in pack.Mapping.clips)
             {
@@ -175,7 +199,7 @@ namespace Aether.Sim
             backfireClips = bfList.ToArray();
 
             if (playStartupSound && startupClip != null)
-                oneShotSource.PlayOneShot(startupClip, masterVolume * 0.78f);
+                startupSource.PlayOneShot(startupClip, masterVolume * 0.78f);
 
             EnsureProceduralDrivetrainLayers(audioRoot);
 
@@ -219,6 +243,7 @@ namespace Aether.Sim
 
             Transform audioRoot = new GameObject("W15_Fmod1to1_AudioRig").transform;
             audioRoot.SetParent(transform, false);
+            audioRigRoot = audioRoot;
 
             // Exact FMOD Studio ON-THROTTLE trigger boxes decoded from vrc_formula_alpha_2023_csp.bank
             onRegions = new[]
@@ -254,18 +279,22 @@ namespace Aether.Sim
             oneShotSource.panStereo = 0f;
             oneShotSource.playOnAwake = false;
 
+            startupSource = audioRoot.gameObject.AddComponent<AudioSource>();
+            startupSource.spatialBlend = 0f;
+            startupSource.panStereo = 0f;
+            startupSource.playOnAwake = false;
+
             EnsureProceduralDrivetrainLayers(audioRoot);
 
             if (enableBackfires)
             {
-                backfireClips = new[]
+                var bfList = new List<AudioClip>(5);
+                for (int i = 0; i < 5; i++)
                 {
-                    Resources.Load<AudioClip>("W17_Audio/w15_backfire_0"),
-                    Resources.Load<AudioClip>("W17_Audio/w15_backfire_1"),
-                    Resources.Load<AudioClip>("W17_Audio/w15_backfire_2"),
-                    Resources.Load<AudioClip>("W17_Audio/w15_backfire_3"),
-                    Resources.Load<AudioClip>("W17_Audio/w15_backfire_4"),
-                };
+                    AudioClip c = Resources.Load<AudioClip>($"W17_Audio/w15_backfire_{i}");
+                    if (c != null) bfList.Add(c);
+                }
+                backfireClips = bfList.ToArray();
             }
 
             if (playStartupSound)
@@ -273,11 +302,21 @@ namespace Aether.Sim
                 AudioClip startup = Resources.Load<AudioClip>("W17_Audio/w15_startup");
                 if (startup != null)
                 {
-                    oneShotSource.PlayOneShot(startup, masterVolume * 0.78f);
+                    startupSource.pitch = 1f;
+                    startupSource.PlayOneShot(startup, masterVolume * 0.78f);
+                    StartCoroutine(UnloadResourcesClipAfterPlayback(startup, startup.length + 0.5f));
                 }
             }
 
             audioReady = true;
+        }
+
+        private System.Collections.IEnumerator UnloadResourcesClipAfterPlayback(AudioClip clip, float delaySeconds)
+        {
+            if (clip == null) yield break;
+            yield return new WaitForSecondsRealtime(Mathf.Max(0.5f, delaySeconds));
+            if (clip != null)
+                Resources.UnloadAsset(clip);
         }
 
         private void Update()
@@ -539,18 +578,9 @@ namespace Aether.Sim
 
         private void PlayRandomBackfire()
         {
-            if (oneShotSource == null) return;
-            if (backfireClips == null || backfireClips.Length == 0)
-            {
-                backfireClips = new[]
-                {
-                    Resources.Load<AudioClip>("W17_Audio/w15_backfire_0"),
-                    Resources.Load<AudioClip>("W17_Audio/w15_backfire_1"),
-                    Resources.Load<AudioClip>("W17_Audio/w15_backfire_2"),
-                    Resources.Load<AudioClip>("W17_Audio/w15_backfire_3"),
-                    Resources.Load<AudioClip>("W17_Audio/w15_backfire_4"),
-                };
-            }
+            if (oneShotSource == null || backfireClips == null || backfireClips.Length == 0)
+                return;
+
             AudioClip clip = backfireClips[Random.Range(0, backfireClips.Length)];
             if (clip != null)
             {

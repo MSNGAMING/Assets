@@ -306,10 +306,11 @@ namespace Aether.Driving
             pBtn.onClick.AddListener(() => SetPaused(true));
             CreateText(pInner.transform, "L", "||  PAUSE", boldFont, 17, ColText, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one);
 
-            // 2. Classic 2-Column Pause Overlay
+            // 2. Classic 2-Column Pause Overlay (fullscreen dim backdrop on canvasGo, interactive panels inside safeRoot)
             pauseMenuRoot = CreateBox(canvasGo.transform, "PauseOverlay", Vector2.zero, Vector2.one, ColOverlay);
+            GameObject pauseSafe = CreateBox(pauseMenuRoot.transform, "PauseSafe", safeRt.anchorMin, safeRt.anchorMax, Color.clear);
 
-            GameObject leftMenu = CreateFramedPanel(pauseMenuRoot.transform, "PauseList", new Vector2(0.16f, 0.22f), new Vector2(0.45f, 0.78f));
+            GameObject leftMenu = CreateFramedPanel(pauseSafe.transform, "PauseList", new Vector2(0.16f, 0.22f), new Vector2(0.45f, 0.78f));
             CreateSectionHeader(leftMenu.transform, "SESSION MENU", 0.87f, 1f);
 
             CreateFlatButton(leftMenu.transform, "ResumeBtn", "RESUME SESSION", boldFont, 18, ColAccent, Color.white,
@@ -344,14 +345,15 @@ namespace Aether.Driving
             CreateFlatButton(leftMenu.transform, "ExitBtn", "EXIT TO MAIN MENU", boldFont, 18, ColDanger, ColText,
                 new Vector2(0.05f, 0.06f), new Vector2(0.95f, 0.165f), () => session.ReturnToMainMenu(), out _, out _);
 
-            GameObject rightInfo = CreateFramedPanel(pauseMenuRoot.transform, "TelemetryInfo", new Vector2(0.47f, 0.22f), new Vector2(0.84f, 0.78f));
+            GameObject rightInfo = CreateFramedPanel(pauseSafe.transform, "TelemetryInfo", new Vector2(0.47f, 0.22f), new Vector2(0.84f, 0.78f));
             CreateSectionHeader(rightInfo.transform, "LIVE PIT-WALL TELEMETRY", 0.87f, 1f);
             liveTelemetrySummaryText = CreateText(rightInfo.transform, "Summary", "", mediumFont, 19, ColText, TextAnchor.UpperLeft,
                 new Vector2(0.05f, 0.06f), new Vector2(0.95f, 0.83f));
 
-            // 3. Full AC / iRacing / F1 7-Tab Scrollable Pit Garage Window
+            // 3. Full AC / iRacing / F1 7-Tab Scrollable Pit Garage Window (inside safe area)
             pitSetupRoot = CreateBox(canvasGo.transform, "PitSetupOverlay", Vector2.zero, Vector2.one, ColOverlay);
-            GameObject pitWin = CreateFramedPanel(pitSetupRoot.transform, "PitWindow", new Vector2(0.04f, 0.04f), new Vector2(0.96f, 0.96f));
+            GameObject pitSafe = CreateBox(pitSetupRoot.transform, "PitSafe", safeRt.anchorMin, safeRt.anchorMax, Color.clear);
+            GameObject pitWin = CreateFramedPanel(pitSafe.transform, "PitWindow", new Vector2(0.04f, 0.04f), new Vector2(0.96f, 0.96f));
 
             GameObject pitHdr = CreateBox(pitWin.transform, "PitHdr", new Vector2(0f, 0.91f), new Vector2(1f, 1f), ColHeader);
             CreateHairline(pitHdr.transform, false, 0f, ColBorder);
@@ -606,9 +608,8 @@ namespace Aether.Driving
             sr.movementType = ScrollRect.MovementType.Elastic;
             sr.scrollSensitivity = 32f;
 
-            GameObject viewport = CreateBox(pageRoot.transform, "Viewport", Vector2.zero, Vector2.one, new Color(0f, 0f, 0f, 0.01f));
-            Mask mask = viewport.AddComponent<Mask>();
-            mask.showMaskGraphic = false;
+            GameObject viewport = CreateBox(pageRoot.transform, "Viewport", Vector2.zero, Vector2.one, Color.clear);
+            viewport.AddComponent<RectMask2D>();
 
             GameObject content = new GameObject("Content", typeof(RectTransform));
             content.transform.SetParent(viewport.transform, false);

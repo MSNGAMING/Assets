@@ -183,19 +183,23 @@ namespace Aether.Pipeline
 
             // 1. Textures
             int texCount = br.ReadInt32();
-            kn5.Textures.Capacity = Math.Max(0, texCount);
+            if (texCount < 0 || texCount > 4096) throw new InvalidDataException($"Invalid KN5 texture count: {texCount}");
+            kn5.Textures.Capacity = texCount;
             for (int i = 0; i < texCount; i++)
             {
                 int active = br.ReadInt32();
                 string name = ReadKn5String(br);
                 int length = br.ReadInt32();
+                if (length < 0 || length > 128 * 1024 * 1024 || length > br.BaseStream.Length - br.BaseStream.Position)
+                    throw new InvalidDataException($"Invalid KN5 texture byte length: {length}");
                 byte[] bytes = length > 0 ? br.ReadBytes(length) : Array.Empty<byte>();
                 kn5.Textures.Add(new Kn5Texture { Active = active, Name = name, Data = bytes });
             }
 
             // 2. Materials
             int matCount = br.ReadInt32();
-            kn5.Materials.Capacity = Math.Max(0, matCount);
+            if (matCount < 0 || matCount > 4096) throw new InvalidDataException($"Invalid KN5 material count: {matCount}");
+            kn5.Materials.Capacity = matCount;
             for (int i = 0; i < matCount; i++)
             {
                 Kn5Material mat = new Kn5Material
@@ -209,6 +213,7 @@ namespace Aether.Pipeline
                     mat.DepthMode = br.ReadInt32();
 
                 int propCount = br.ReadInt32();
+                if (propCount < 0 || propCount > 512) throw new InvalidDataException($"Invalid KN5 material property count: {propCount}");
                 for (int p = 0; p < propCount; p++)
                 {
                     Kn5ShaderProperty prop = new Kn5ShaderProperty
@@ -223,6 +228,7 @@ namespace Aether.Pipeline
                 }
 
                 int mapCount = br.ReadInt32();
+                if (mapCount < 0 || mapCount > 64) throw new InvalidDataException($"Invalid KN5 texture map count: {mapCount}");
                 for (int m = 0; m < mapCount; m++)
                 {
                     mat.TextureMappings.Add(new Kn5TextureMapping
@@ -237,12 +243,21 @@ namespace Aether.Pipeline
             }
 
             // 3. Recursive Node Tree
-            kn5.RootNode = ReadNodeRecursive(br);
+            kn5.RootNode = ReadNodeRecursive(br, 0);
             return kn5;
         }
 
-        private static Kn5Node ReadNodeRecursive(BinaryReader br)
+        private const int MaxNodeDepth = 64;
+        private const int MaxChildrenPerNode = 16384;
+        private const int MaxBonesPerMesh = 256;
+        private const int MaxVertsPerMesh = 1000000;
+        private const int MaxIndicesPerMesh = 3000000;
+
+        private static Kn5Node ReadNodeRecursive(BinaryReader br, int depth)
         {
+            if (depth > MaxNodeDepth)
+                throw new InvalidDataException($"KN5 hierarchy exceeded max recursion depth ({MaxNodeDepth}).");
+
             Kn5Node node = new Kn5Node
             {
                 NodeClass = (Kn5NodeClass)br.ReadInt32(),
@@ -250,6 +265,8 @@ namespace Aether.Pipeline
             };
 
             int childCount = br.ReadInt32();
+            if (childCount < 0 || childCount > MaxChildrenPerNode)
+                throw new InvalidDataException($"Invalid KN5 child count ({childCount}) on node '{node.Name}'.");
             node.Active = br.ReadByte() != 0;
 
             if (node.NodeClass == Kn5NodeClass.Dummy)
@@ -262,9 +279,12 @@ namespace Aether.Pipeline
                 node.IsVisible = br.ReadByte() != 0;
                 node.IsTransparent = br.ReadByte() != 0;
 
+                int boneCount = 0;
                 if (node.NodeClass == Kn5NodeClass.SkinnedMesh)
                 {
-                    int boneCount = br.ReadInt32();
+                    boneCount = br.ReadInt32();
+                    if (boneCount < 0 || boneCount > MaxBonesPerMesh)
+                        throw new InvalidDataException($"Invalid KN5 bone count ({boneCount}) on node '{node.Name}'.");
                     node.Bones = new List<Kn5Bone>(boneCount);
                     for (int b = 0; b < boneCount; b++)
                     {
@@ -277,6 +297,8 @@ namespace Aether.Pipeline
                 }
 
                 int vertCount = br.ReadInt32();
+                if (vertCount < 0 || vertCount > MaxVertsPerMesh)
+                    throw new InvalidDataException($"Invalid KN5 vertex count ({vertCount}) on node '{node.Name}'.");
                 node.Positions = new Vector3[vertCount];
                 node.Normals = new Vector3[vertCount];
                 node.UVs = new Vector2[vertCount];
@@ -284,6 +306,7 @@ namespace Aether.Pipeline
                 if (node.NodeClass == Kn5NodeClass.SkinnedMesh)
                     node.BoneWeights = new BoneWeight[vertCount];
 
+                int maxBoneIdx = Math.Max(0, boneCount - 1);
                 for (int v = 0; v < vertCount; v++)
                 {
                     // AC (+X Left, +Y Up, +Z Forward) -> Unity (+X Right, +Y Up, +Z Forward): negate X
@@ -312,25 +335,30 @@ namespace Aether.Pipeline
                         float w1 = br.ReadSingle();
                         float w2 = br.ReadSingle();
                         float w3 = br.ReadSingle();
-                        int bi0 = Mathf.RoundToInt(br.ReadSingle());
-                        int bi1 = Mathf.RoundToInt(br.ReadSingle());
-                        int bi2 = Mathf.RoundToInt(br.ReadSingle());
-                        int bi3 = Mathf.RoundToInt(br.ReadSingle());
+                        int bi0 = Mathf.Clamp(Mathf.RoundToInt(br.ReadSingle()), 0, maxBoneIdx);
+                        int bi1 = Mathf.Clamp(Mathf.RoundToInt(br.ReadSingle()), 0, maxBoneIdx);
+                        int bi2 = Mathf.Clamp(Mathf.RoundToInt(br.ReadSingle()), 0, maxBoneIdx);
+                        int bi3 = Mathf.Clamp(Mathf.RoundToInt(br.ReadSingle()), 0, maxBoneIdx);
                         node.BoneWeights[v] = new BoneWeight
                         {
                             weight0 = w0, weight1 = w1, weight2 = w2, weight3 = w3,
-                            boneIndex0 = Math.Max(0, bi0),
-                            boneIndex1 = Math.Max(0, bi1),
-                            boneIndex2 = Math.Max(0, bi2),
-                            boneIndex3 = Math.Max(0, bi3)
+                            boneIndex0 = bi0, boneIndex1 = bi1, boneIndex2 = bi2, boneIndex3 = bi3
                         };
                     }
                 }
 
                 int indexCount = br.ReadInt32();
+                if (indexCount < 0 || indexCount > MaxIndicesPerMesh || (indexCount % 3) != 0 ||
+                    (long)indexCount * 2L > br.BaseStream.Length - br.BaseStream.Position)
+                    throw new InvalidDataException($"Invalid KN5 index count ({indexCount}) on node '{node.Name}'.");
                 node.Indices = new int[indexCount];
                 for (int i = 0; i < indexCount; i++)
-                    node.Indices[i] = br.ReadUInt16();
+                {
+                    int idx = br.ReadUInt16();
+                    if (vertCount > 0 && idx >= vertCount)
+                        throw new InvalidDataException($"KN5 index out of range ({idx} >= {vertCount}) on node '{node.Name}'.");
+                    node.Indices[i] = idx;
+                }
 
                 // Reverse triangle winding because X was negated (RH -> LH reflection)
                 for (int i = 0; i + 2 < indexCount; i += 3)
@@ -356,9 +384,9 @@ namespace Aether.Pipeline
                 }
             }
 
-            node.Children.Capacity = Math.Max(0, childCount);
+            node.Children.Capacity = childCount;
             for (int c = 0; c < childCount; c++)
-                node.Children.Add(ReadNodeRecursive(br));
+                node.Children.Add(ReadNodeRecursive(br, depth + 1));
 
             return node;
         }
@@ -366,7 +394,13 @@ namespace Aether.Pipeline
         private static string ReadKn5String(BinaryReader br)
         {
             int len = br.ReadInt32();
-            if (len <= 0) return string.Empty;
+            if (len <= 0)
+            {
+                if (len < 0) throw new InvalidDataException($"Invalid negative KN5 string length: {len}");
+                return string.Empty;
+            }
+            if (len > 65536 || len > br.BaseStream.Length - br.BaseStream.Position)
+                throw new InvalidDataException($"Invalid KN5 string length: {len}");
             byte[] buf = br.ReadBytes(len);
             return Encoding.UTF8.GetString(buf);
         }

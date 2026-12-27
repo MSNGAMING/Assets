@@ -477,20 +477,60 @@ namespace Aether.EditorTools
                 mesh.normals = node.Normals;
                 mesh.uv = node.UVs;
                 mesh.tangents = node.Tangents;
+                bool isSkinned = node.NodeClass == AetherKn5Reader.Kn5NodeClass.SkinnedMesh &&
+                                 node.Bones != null && node.Bones.Count > 0 &&
+                                 node.BoneWeights != null && node.BoneWeights.Length == node.Positions.Length;
+                if (isSkinned)
+                {
+                    mesh.boneWeights = node.BoneWeights;
+                    Matrix4x4[] bindPoses = new Matrix4x4[node.Bones.Count];
+                    for (int b = 0; b < node.Bones.Count; b++)
+                        bindPoses[b] = node.Bones[b].Transform;
+                    mesh.bindposes = bindPoses;
+                }
                 mesh.triangles = node.Indices;
                 mesh.RecalculateBounds();
                 mesh.Optimize();
+
+                bool needsCpuRead = go.name.IndexOf("mirror", StringComparison.OrdinalIgnoreCase) >= 0;
 
                 string meshAssetPath = AssetDatabase.GenerateUniqueAssetPath($"{meshFolder}/{SanitizeName(go.name)}.asset");
                 AssetDatabase.CreateAsset(mesh, meshAssetPath);
                 totalMeshes++;
 
-                MeshFilter mf = go.AddComponent<MeshFilter>();
-                mf.sharedMesh = mesh;
+                Renderer rend;
+                if (isSkinned)
+                {
+                    Transform boneRoot = new GameObject($"{go.name}_Bones").transform;
+                    boneRoot.SetParent(go.transform, false);
+                    Transform[] bones = new Transform[node.Bones.Count];
+                    for (int b = 0; b < node.Bones.Count; b++)
+                    {
+                        GameObject bGo = new GameObject(string.IsNullOrEmpty(node.Bones[b].Name) ? $"Bone_{b}" : node.Bones[b].Name);
+                        bGo.transform.SetParent(boneRoot, false);
+                        Matrix4x4 inv = node.Bones[b].Transform.inverse;
+                        bGo.transform.localPosition = inv.GetColumn(3);
+                        bGo.transform.localRotation = inv.rotation;
+                        bGo.transform.localScale = inv.lossyScale;
+                        bones[b] = bGo.transform;
+                    }
+                    SkinnedMeshRenderer smr = go.AddComponent<SkinnedMeshRenderer>();
+                    smr.sharedMesh = mesh;
+                    smr.bones = bones;
+                    smr.rootBone = bones[0];
+                    smr.quality = SkinQuality.Auto;
+                    smr.updateWhenOffscreen = false;
+                    rend = smr;
+                }
+                else
+                {
+                    MeshFilter mf = go.AddComponent<MeshFilter>();
+                    mf.sharedMesh = mesh;
+                    rend = go.AddComponent<MeshRenderer>();
+                }
 
-                MeshRenderer mr = go.AddComponent<MeshRenderer>();
                 if (node.MaterialId >= 0 && node.MaterialId < unityMats.Length)
-                    mr.sharedMaterial = unityMats[node.MaterialId];
+                    rend.sharedMaterial = unityMats[node.MaterialId];
                 bool disableMobileShadow = kind == AetherAssetKind.Track &&
                     (go.name.IndexOf("ROAD", StringComparison.OrdinalIgnoreCase) >= 0 ||
                      go.name.IndexOf("KERB", StringComparison.OrdinalIgnoreCase) >= 0 ||
@@ -498,16 +538,34 @@ namespace Aether.EditorTools
                      go.name.IndexOf("TREE", StringComparison.OrdinalIgnoreCase) >= 0 ||
                      go.name.IndexOf("BUSH", StringComparison.OrdinalIgnoreCase) >= 0);
                 bool isAcHelperCube = kind == AetherAssetKind.Track && IsAcHelperMarkerName(go.name);
-                mr.shadowCastingMode = (!disableMobileShadow && !isAcHelperCube && node.CastShadows) ? ShadowCastingMode.On : ShadowCastingMode.Off;
-                mr.enabled = !isAcHelperCube && node.IsVisible && node.IsRenderable;
+                rend.shadowCastingMode = (!disableMobileShadow && !isAcHelperCube && node.CastShadows) ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                rend.enabled = !isAcHelperCube && node.IsVisible && node.IsRenderable;
+
+                if (node.LodIn > 0f && node.LodOut > node.LodIn)
+                {
+                    LODGroup lg = go.AddComponent<LODGroup>();
+                    float screenRel = Mathf.Clamp(1f / Mathf.Max(1f, node.LodOut * 0.05f), 0.01f, 0.5f);
+                    lg.SetLODs(new[] { new LOD(screenRel, new[] { rend }) });
+                    lg.RecalculateBounds();
+                }
 
                 // Never enable BatchingStatic (prevents mobile tree stretching / UInt32 corruption)
                 GameObjectUtility.SetStaticEditorFlags(go, kind == AetherAssetKind.Track ? StaticEditorFlags.OccludeeStatic : 0);
 
-                if (kind == AetherAssetKind.Track)
+                bool isTrackPhysics = false;
+                if (kind == AetherAssetKind.Track && rend is MeshRenderer mr)
                 {
                     if (ConfigureTrackPhysicsNode(go, mr, mesh))
+                    {
+                        isTrackPhysics = true;
                         totalColliders++;
+                    }
+                }
+
+                if (!isTrackPhysics && !needsCpuRead && !isSkinned)
+                {
+                    mesh.UploadMeshData(true);
+                    EditorUtility.SetDirty(mesh);
                 }
             }
 
@@ -626,8 +684,10 @@ namespace Aether.EditorTools
                 mat.SetTexture("_BumpMap", norm);
                 mat.EnableKeyword("_NORMALMAP");
             }
-            if (maps != null && mat.HasProperty("_MetallicGlossMap"))
-                mat.SetTexture("_MetallicGlossMap", maps);
+            // Note: AC txMaps encodes (Specular, Gloss, SunSpec), NOT URP (Metallic, _, _, Smoothness).
+            // Binding txMaps directly to _MetallicGlossMap produces wrong PBR response.
+            if (maps != null && isCarLivery && mat.HasProperty("_MetallicGlossMap"))
+                Debug.Log($"[AetherKn5Studio] Skipped binding incompatible AC txMaps '{maps.name}' to _MetallicGlossMap on '{mat.name}'.");
 
             float ksSpec = Mathf.Clamp01(kMat.GetFloat("ksSpecular", 0.25f));
             float ksSpecExp = kMat.GetFloat("ksSpecularEXP", 30f);
@@ -654,6 +714,12 @@ namespace Aether.EditorTools
                 {
                     mat.SetFloat("_Surface", 1f);
                     mat.SetFloat("_Blend", 0f);
+                    if (mat.HasProperty("_SrcBlend")) mat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                    if (mat.HasProperty("_DstBlend")) mat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                    if (mat.HasProperty("_SrcBlendAlpha")) mat.SetInt("_SrcBlendAlpha", (int)BlendMode.One);
+                    if (mat.HasProperty("_DstBlendAlpha")) mat.SetInt("_DstBlendAlpha", (int)BlendMode.OneMinusSrcAlpha);
+                    if (mat.HasProperty("_ZWrite")) mat.SetInt("_ZWrite", 0);
+                    mat.SetOverrideTag("RenderType", "Transparent");
                     mat.renderQueue = (int)RenderQueue.Transparent;
                     mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
                 }
@@ -661,6 +727,9 @@ namespace Aether.EditorTools
                 {
                     mat.SetFloat("_AlphaClip", 1f);
                     mat.SetFloat("_Cutoff", 0.45f);
+                    if (mat.HasProperty("_Cull")) mat.SetInt("_Cull", (int)CullMode.Off);
+                    mat.SetOverrideTag("RenderType", "TransparentCutout");
+                    mat.renderQueue = (int)RenderQueue.AlphaTest;
                     mat.EnableKeyword("_ALPHATEST_ON");
                 }
             }
@@ -675,28 +744,44 @@ namespace Aether.EditorTools
             TextureImporter ti = AssetImporter.GetAtPath(assetPath) as TextureImporter;
             if (ti == null) return;
 
+            bool isHeroCar = assetPath.IndexOf("/Cars/", StringComparison.OrdinalIgnoreCase) >= 0;
             ti.textureType = isNormal ? TextureImporterType.NormalMap : TextureImporterType.Default;
             ti.sRGBTexture = !isLinear;
+            ti.isReadable = false;
             ti.mipmapEnabled = true;
+            ti.streamingMipmaps = true;
             ti.anisoLevel = isNormal ? 4 : 8;
             ti.maxTextureSize = maxTextureSize;
 
             if (mobileAstcOverrides)
             {
-                TextureImporterFormat astcFmt = isNormal ? TextureImporterFormat.ASTC_4x4 : TextureImporterFormat.ASTC_6x6;
+                TextureImporterFormat astcFmt = (isNormal || isHeroCar) ? TextureImporterFormat.ASTC_4x4 : TextureImporterFormat.ASTC_6x6;
                 ti.SetPlatformTextureSettings(new TextureImporterPlatformSettings
                 {
                     name = "Android",
                     overridden = true,
                     maxTextureSize = maxTextureSize,
-                    format = astcFmt
+                    format = astcFmt,
+                    textureCompression = TextureImporterCompression.Compressed,
+                    compressionQuality = 75
                 });
                 ti.SetPlatformTextureSettings(new TextureImporterPlatformSettings
                 {
                     name = "iPhone",
                     overridden = true,
                     maxTextureSize = maxTextureSize,
-                    format = astcFmt
+                    format = astcFmt,
+                    textureCompression = TextureImporterCompression.Compressed,
+                    compressionQuality = 75
+                });
+                ti.SetPlatformTextureSettings(new TextureImporterPlatformSettings
+                {
+                    name = "Standalone",
+                    overridden = true,
+                    maxTextureSize = maxTextureSize,
+                    format = isNormal ? TextureImporterFormat.BC5 : TextureImporterFormat.BC7,
+                    textureCompression = TextureImporterCompression.Compressed,
+                    compressionQuality = 75
                 });
             }
 
@@ -736,8 +821,14 @@ namespace Aether.EditorTools
                 {
                     foreach (var map in mat.TextureMappings)
                     {
-                        if (map.SamplerName.Equals("txMaps", StringComparison.OrdinalIgnoreCase) ||
-                            map.SamplerName.Equals("txMask", StringComparison.OrdinalIgnoreCase))
+                        string sn = map.SamplerName;
+                        if (sn.Equals("txMaps", StringComparison.OrdinalIgnoreCase) ||
+                            sn.Equals("txMask", StringComparison.OrdinalIgnoreCase) ||
+                            sn.IndexOf("Gloss", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            sn.IndexOf("Rough", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            sn.IndexOf("AO", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            sn.IndexOf("Detail", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            sn.IndexOf("Specular", StringComparison.OrdinalIgnoreCase) >= 0)
                             set.Add(map.TextureName);
                     }
                 }

@@ -100,14 +100,21 @@ namespace Aether.Pipeline
                     string key0 = GetVal(kv, "KEY_0");
                     if (key0.IndexOf("ksEmissive", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
+                        Color em = ParseCspColor(
+                            GetVal(kv, "VALUE_0"),
+                            new Color(2.4f, 2.2f, 1.8f),
+                            normalizeByteColor: true);
+                        float peak = Mathf.Max(em.r, Mathf.Max(em.g, em.b));
+                        if (peak > 6.0f)
+                        {
+                            float s = 6.0f / peak;
+                            em = new Color(em.r * s, em.g * s, em.b * s, 1f);
+                        }
                         cfg.EmissiveRules.Add(new EmissiveRule
                         {
                             MeshPatterns = SplitPatterns(GetVal(kv, "MESHES")),
                             MaterialPatterns = SplitPatterns(GetVal(kv, "MATERIALS")),
-                            EmissiveColor = ParseCspColor(
-                                GetVal(kv, "VALUE_0"),
-                                new Color(2.4f, 2.2f, 1.8f),
-                                normalizeByteColor: false)
+                            EmissiveColor = em
                         });
                     }
                 }
@@ -221,8 +228,9 @@ namespace Aether.Pipeline
             if (string.IsNullOrWhiteSpace(raw)) return fallback;
             string[] p = raw.Split(',');
             if (p.Length < 3) return fallback;
+            // Convert AC right-handed space into Unity left-handed space (negate X axis).
             if (TryParseFloat(p[0], out float x) && TryParseFloat(p[1], out float y) && TryParseFloat(p[2], out float z))
-                return new Vector3(x, y, z);
+                return new Vector3(-x, y, z);
             return fallback;
         }
 

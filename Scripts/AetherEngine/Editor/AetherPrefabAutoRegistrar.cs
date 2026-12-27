@@ -17,7 +17,11 @@ namespace Aether.EditorTools
     public sealed class AetherPrefabAutoRegistrar : AssetPostprocessor
     {
         private const string RegistryAssetPath = "Assets/Resources/AetherContentRegistry.asset";
-        private static bool pendingRegistrySave;
+        private static readonly System.Collections.Generic.HashSet<string> pendingImported =
+            new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly System.Collections.Generic.HashSet<string> pendingDeleted =
+            new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static bool pendingSyncScheduled;
 
         private static void OnPostprocessAllAssets(
             string[] importedAssets,
@@ -25,17 +29,114 @@ namespace Aether.EditorTools
             string[] movedAssets,
             string[] movedFromAssetPaths)
         {
-            if (importedAssets == null || importedAssets.Length == 0)
+            bool anyQueued = false;
+            if (importedAssets != null)
+            {
+                for (int i = 0; i < importedAssets.Length; i++)
+                {
+                    if (IsRelevantAssetPath(importedAssets[i]))
+                    {
+                        pendingImported.Add(importedAssets[i]);
+                        anyQueued = true;
+                    }
+                }
+            }
+            if (movedAssets != null)
+            {
+                for (int i = 0; i < movedAssets.Length; i++)
+                {
+                    if (IsRelevantAssetPath(movedAssets[i]))
+                    {
+                        pendingImported.Add(movedAssets[i]);
+                        anyQueued = true;
+                    }
+                }
+            }
+            if (deletedAssets != null)
+            {
+                for (int i = 0; i < deletedAssets.Length; i++)
+                {
+                    if (IsRelevantAssetPath(deletedAssets[i]))
+                    {
+                        pendingDeleted.Add(deletedAssets[i]);
+                        anyQueued = true;
+                    }
+                }
+            }
+            if (movedFromAssetPaths != null)
+            {
+                for (int i = 0; i < movedFromAssetPaths.Length; i++)
+                {
+                    if (IsRelevantAssetPath(movedFromAssetPaths[i]))
+                    {
+                        pendingDeleted.Add(movedFromAssetPaths[i]);
+                        anyQueued = true;
+                    }
+                }
+            }
+
+            if (anyQueued)
+                ScheduleDeferredSync();
+        }
+
+        private static bool IsRelevantAssetPath(string path)
+        {
+            return !string.IsNullOrEmpty(path) &&
+                   (path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase) ||
+                    path.EndsWith(".unity", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static void ScheduleDeferredSync()
+        {
+            if (pendingSyncScheduled) return;
+            pendingSyncScheduled = true;
+            EditorApplication.delayCall += ProcessPendingRegistrySync;
+        }
+
+        private static void ProcessPendingRegistrySync()
+        {
+            pendingSyncScheduled = false;
+            if (EditorApplication.isCompiling || EditorApplication.isUpdating)
+            {
+                ScheduleDeferredSync();
+                return;
+            }
+
+            if (pendingImported.Count == 0 && pendingDeleted.Count == 0)
                 return;
 
+            var importedSnapshot = new System.Collections.Generic.List<string>(pendingImported);
+            var deletedSnapshot = new System.Collections.Generic.List<string>(pendingDeleted);
+            pendingImported.Clear();
+            pendingDeleted.Clear();
+
             bool dirty = false;
-            AetherContentRegistry registry = null;
+            AetherContentRegistry registry = AssetDatabase.LoadAssetAtPath<AetherContentRegistry>(RegistryAssetPath);
 
-            for (int i = 0; i < importedAssets.Length; i++)
+            if (registry != null && deletedSnapshot.Count > 0)
             {
-                string path = importedAssets[i];
-                if (string.IsNullOrEmpty(path)) continue;
+                for (int i = 0; i < deletedSnapshot.Count; i++)
+                {
+                    string delPath = deletedSnapshot[i];
+                    string rawName = Path.GetFileNameWithoutExtension(delPath);
+                    if (delPath.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string carId = rawName.ToLowerInvariant().Replace(" ", "_");
+                        int removed = registry.cars.RemoveAll(c => c == null || c.carPrefab == null || string.Equals(c.carId, carId, StringComparison.OrdinalIgnoreCase));
+                        if (removed > 0) dirty = true;
+                    }
+                    else if (delPath.EndsWith(".unity", StringComparison.OrdinalIgnoreCase))
+                    {
+                        int removed = registry.tracks.RemoveAll(t => t == null || string.Equals(t.sceneName, rawName, StringComparison.OrdinalIgnoreCase));
+                        if (removed > 0) dirty = true;
+                    }
+                }
+            }
 
+            for (int i = 0; i < importedSnapshot.Count; i++)
+            {
+                string path = importedSnapshot[i];
+                if (!File.Exists(path)) continue;
                 if (path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
                 {
                     if (TryRegisterCarPrefab(path, ref registry))
@@ -51,23 +152,8 @@ namespace Aether.EditorTools
             if (dirty && registry != null)
             {
                 EditorUtility.SetDirty(registry);
-                QueueDeferredSave(registry);
+                AssetDatabase.SaveAssetIfDirty(registry);
             }
-        }
-
-        private static void QueueDeferredSave(AetherContentRegistry registry)
-        {
-            if (pendingRegistrySave) return;
-            pendingRegistrySave = true;
-            EditorApplication.delayCall += () =>
-            {
-                pendingRegistrySave = false;
-                if (registry != null)
-                {
-                    EditorUtility.SetDirty(registry);
-                    AssetDatabase.SaveAssetIfDirty(registry);
-                }
-            };
         }
 
         public static AetherContentRegistry LoadOrCreateRegistry()

@@ -65,18 +65,23 @@ Shader "Aether/BroadcastSky_URP"
                 float3 dirWS      : TEXCOORD0;
             };
 
+            float SkyHash21(float2 p)
+            {
+                float3 p3 = frac(float3(p.xyx) * 0.1031);
+                p3 += dot(p3, p3.yzx + 33.33);
+                return frac((p3.x + p3.y) * p3.z);
+            }
+
             half SkyHash(float2 p)
             {
                 float2 i = floor(p);
                 float2 f = frac(p);
                 f = f * f * (3.0 - 2.0 * f);
-                float4 h = frac(sin(float4(
-                    dot(i, float2(127.1, 311.7)),
-                    dot(i + float2(1.0, 0.0), float2(127.1, 311.7)),
-                    dot(i + float2(0.0, 1.0), float2(127.1, 311.7)),
-                    dot(i + float2(1.0, 1.0), float2(127.1, 311.7))
-                )) * 43758.5453);
-                return (half)lerp(lerp(h.x, h.y, f.x), lerp(h.z, h.w, f.x), f.y);
+                float h00 = SkyHash21(i);
+                float h10 = SkyHash21(i + float2(1.0, 0.0));
+                float h01 = SkyHash21(i + float2(0.0, 1.0));
+                float h11 = SkyHash21(i + float2(1.0, 1.0));
+                return (half)lerp(lerp(h00, h10, f.x), lerp(h01, h11, f.x), f.y);
             }
 
             half SkyFbm(float2 p)
@@ -98,7 +103,8 @@ Shader "Aether/BroadcastSky_URP"
 
             half4 frag(Varyings IN) : SV_Target
             {
-                half3 dir = normalize((half3)IN.dirWS);
+                float3 dirF = normalize(IN.dirWS);
+                half3 dir = (half3)dirF;
                 half rain = saturate((half)_W17RainIntensity);
                 half up = dir.y;
 
@@ -115,7 +121,7 @@ Shader "Aether/BroadcastSky_URP"
                 half3 zenithCol = lerp(dryZenith, stormZenith, rain);
                 half3 horizonCol = lerp(dryHorizon, stormHorizon, rain);
 
-                half horizonFactor = pow(1.0h - saturate(up), 2.4h);
+                half horizonFactor = pow(max(1.0h - saturate(up), 1e-5h), 2.4h);
                 half3 sky = lerp(zenithCol, horizonCol, horizonFactor);
 
                 // Ground hemisphere bounce
@@ -126,31 +132,33 @@ Shader "Aether/BroadcastSky_URP"
                     sky = lerp(horizonCol, gCol, gBlend);
                 }
 
-                // 2. Mie Atmospheric Solar Aureole & Crisp Broadcast Sun Disk (keeps subtle break-in-clouds glow in rain)
+                // 2. Mie Atmospheric Solar Aureole & Crisp Broadcast Sun Disk (float math prevents FP16 disk banding!)
                 Light mainLight = GetMainLight();
-                half3 sunDir = normalize((half3)mainLight.direction);
-                half sunDot = saturate(dot(dir, sunDir));
-                half mieHalo = pow(sunDot, 5.5h) * _MieStrength * (1.0h - rain * 0.58h) * (1.0h - night * 0.85h);
-                half sunCore = pow(sunDot, _SunSize) * 4.4h * (1.0h - rain * 0.92h) * (1.0h - night * 0.92h);
+                float sunLen = length(mainLight.direction);
+                float3 sunDirF = sunLen > 1e-4 ? (mainLight.direction / sunLen) : float3(0.0, 1.0, 0.0);
+                float sunDotF = max(saturate(dot(dirF, sunDirF)), 1e-5);
+                half mieHalo = (half)(pow(sunDotF, 5.5) * (float)_MieStrength) * (1.0h - rain * 0.58h) * (1.0h - night * 0.85h);
+                half sunCore = (half)(pow(sunDotF, (float)_SunSize) * 4.4) * (1.0h - rain * 0.92h) * (1.0h - night * 0.92h);
                 half3 stormSunTint = lerp(sunHaloBase, half3(0.76h, 0.83h, 0.92h), rain * 0.72h);
                 sky += stormSunTint * (mieHalo * 0.48h + sunCore) * saturate(up * 5.0h + 0.15h);
 
-                // Subtle high-altitude night starfield (Yas Marina / Singapore GP night sessions)
-                if (night > 0.25h && up > 0.08h && rain < 0.75h)
+                // Subtle high-altitude night starfield (float3 dir prevents half precision grid snapping)
+                if (night > 0.25h && dirF.y > 0.08 && rain < 0.75h)
                 {
-                    float2 starGrid = floor(dir.xz / max(0.15, (float)up) * 140.0);
-                    float sHash = frac(sin(dot(starGrid, float2(12.9898, 78.233))) * 43758.5453);
+                    float2 starGrid = floor(dirF.xz / max(0.15, dirF.y) * 140.0);
+                    float sHash = SkyHash21(starGrid);
                     half star = step(0.9965, sHash) * (half)((sHash - 0.9965) * 280.0);
                     sky += half3(0.85h, 0.90h, 1.0h) * star * night * (1.0h - rain) * smoothstep(0.08h, 0.35h, up);
                 }
 
-                // 3. Tier-scaled Procedural Motorsport Cloud Deck (avoids 24 sin() per pixel on low/mid mobile GPUs!)
+                // 3. Tier-scaled Procedural Motorsport Cloud Deck (wrapped time prevents precision drift)
                 half tier = _AetherControlActive > 0.5 ? (half)_AetherShaderTier : 1.0h;
                 half enableClouds = _AetherControlActive > 0.5 ? (half)_AetherFeatureMaskB.w : 1.0h;
-                if (enableClouds > 0.5h && tier >= 0.5h && up > 0.015h)
+                if (enableClouds > 0.5h && tier >= 0.5h && dirF.y > 0.015)
                 {
-                    float2 cloudUv = dir.xz / (max(0.06, (float)up) + 0.14) * 1.15;
-                    cloudUv += float2(_Time.y * (float)_CloudSpeed, _Time.y * (float)_CloudSpeed * 0.42);
+                    float drift = fmod(_Time.y * (float)_CloudSpeed, 1024.0);
+                    float2 cloudUv = dirF.xz / (max(0.06, dirF.y) + 0.14) * 1.15;
+                    cloudUv += float2(drift, drift * 0.42);
                     half n1 = SkyFbm(cloudUv);
                     half cloudNoise = tier >= 1.5h
                         ? (n1 * 0.65h + SkyFbm(cloudUv * 1.9 + float2(3.4, -2.1)) * 0.35h)
@@ -163,7 +171,7 @@ Shader "Aether/BroadcastSky_URP"
                     cloudMask *= smoothstep(0.015h, 0.18h, up);
 
                     // Sun silver-lining on cloud edges + sculpted storm-cloud belly relief (Spa / Silverstone rain look)
-                    half silverLine = pow(sunDot, 4.5h) * (1.0h - cloudMask * 0.40h) * (1.0h - rain * 0.35h);
+                    half silverLine = (half)pow(sunDotF, 4.5) * (1.0h - cloudMask * 0.40h) * (1.0h - rain * 0.35h);
                     half3 litCloud = lerp(half3(0.97h, 0.98h, 1.00h), half3(0.58h, 0.64h, 0.72h), rain);
                     half3 darkBelly = lerp(half3(0.52h, 0.60h, 0.72h), half3(0.16h, 0.19h, 0.24h), rain);
                     litCloud *= lerp(1.0h, 0.14h, night);

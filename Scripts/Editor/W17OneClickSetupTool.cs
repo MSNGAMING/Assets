@@ -64,11 +64,14 @@ namespace Aether.EditorTools
             int fixedTextures = FixCmrtTextureImportSettings(logSummary: false);
             int hudArraysUpdated = W17HudTextureArrayImporter.EnsureAllHudArraysConfigured(logSummary: true);
 
-            // 2. Auto-create Unity Layers (PlayerCar, TrackSurface, TrackBarrier, TrackTrigger) & Collision Matrix
+            // 2. Auto-create Unity Layers (PlayerCar, TrackSurface, TrackBarrier, TrackTrigger, Foliage, Props, VFX) & Collision Matrix
             int layerPlayerCar = EnsureLayer("PlayerCar");
             int layerTrackSurface = EnsureLayer("TrackSurface");
             int layerTrackBarrier = EnsureLayer("TrackBarrier");
             int layerTrackTrigger = EnsureLayer("TrackTrigger");
+            EnsureLayer("Foliage");
+            EnsureLayer("Props");
+            EnsureLayer("VFX");
             ConfigurePhysicsCollisionMatrix(layerPlayerCar, layerTrackSurface, layerTrackBarrier, layerTrackTrigger);
 
             // Auto-create the 3 ScriptableObject presets (MobileForgiving, F1GameBalanced, HardcoreSim)
@@ -338,7 +341,7 @@ namespace Aether.EditorTools
             int count = FixCmrtTextureImportSettings(logSummary: true);
             EditorUtility.DisplayDialog(
                 "CMRT Textures Upgraded",
-                $"Reimported {count} CMRT HUD PNGs as lossless uncompressed Sprites (No Mipmaps, No NPOT blur, Bilinear).",
+                $"Reimported {count} CMRT HUD PNGs as mobile ASTC 4x4 / BC7 Sprites (max 1024px, No Mipmaps, No NPOT blur, Bilinear).",
                 "OK");
         }
 
@@ -491,9 +494,12 @@ namespace Aether.EditorTools
 
                 const int targetMaxSize = 1024;
                 const TextureImporterFormat targetFmt = TextureImporterFormat.ASTC_4x4;
+                const TextureImporterFormat pcFmt = TextureImporterFormat.BC7;
+                TextureImporterPlatformSettings pcPs = importer.GetPlatformTextureSettings("Standalone");
                 TextureImporterPlatformSettings androidPs = importer.GetPlatformTextureSettings("Android");
                 TextureImporterPlatformSettings iosPs = importer.GetPlatformTextureSettings("iPhone");
                 bool platformDirty =
+                    !pcPs.overridden || pcPs.maxTextureSize != targetMaxSize || pcPs.format != pcFmt ||
                     !androidPs.overridden || androidPs.maxTextureSize != targetMaxSize || androidPs.format != targetFmt ||
                     !iosPs.overridden || iosPs.maxTextureSize != targetMaxSize || iosPs.format != targetFmt;
 
@@ -501,6 +507,7 @@ namespace Aether.EditorTools
                     importer.textureType != TextureImporterType.Sprite ||
                     importer.spriteImportMode != SpriteImportMode.Single ||
                     importer.mipmapEnabled ||
+                    importer.isReadable ||
                     importer.npotScale != TextureImporterNPOTScale.None ||
                     importer.textureCompression != TextureImporterCompression.Compressed ||
                     importer.filterMode != FilterMode.Bilinear ||
@@ -512,11 +519,21 @@ namespace Aether.EditorTools
                     importer.textureType = TextureImporterType.Sprite;
                     importer.spriteImportMode = SpriteImportMode.Single;
                     importer.mipmapEnabled = false;
+                    importer.isReadable = false;
                     importer.npotScale = TextureImporterNPOTScale.None;
                     importer.textureCompression = TextureImporterCompression.Compressed;
                     importer.filterMode = FilterMode.Bilinear;
                     importer.maxTextureSize = targetMaxSize;
                     importer.alphaIsTransparency = true;
+                    importer.SetPlatformTextureSettings(new TextureImporterPlatformSettings
+                    {
+                        name = "Standalone",
+                        overridden = true,
+                        maxTextureSize = targetMaxSize,
+                        format = pcFmt,
+                        compressionQuality = 80,
+                        textureCompression = TextureImporterCompression.Compressed
+                    });
                     importer.SetPlatformTextureSettings(new TextureImporterPlatformSettings
                     {
                         name = "Android",

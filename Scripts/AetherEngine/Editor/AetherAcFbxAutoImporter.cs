@@ -220,6 +220,9 @@ namespace Aether.EditorTools
             int layerSurface = EnsureLayer("TrackSurface");
             int layerBarrier = EnsureLayer("TrackBarrier");
             int layerTrigger = EnsureLayer("TrackTrigger");
+            EnsureLayer("Foliage");
+            EnsureLayer("Props");
+            EnsureLayer("VFX");
             PhysicsMaterial zeroFric = EnsureZeroFrictionBarrierMat();
 
             // Guarantee Kunos surfaces.ini runtime lookup table exists on the track root

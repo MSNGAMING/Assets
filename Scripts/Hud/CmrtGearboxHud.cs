@@ -153,7 +153,7 @@ namespace Aether.Hud
             gearboxTexture = LoadTexture("CMRT/GEARBOX") ?? LoadTexture("CMRT/gearbox");
             rpmGradientTexture = LoadTexture("CMRT/rpm_gauge_gradient");
             bloomTexture = LoadTexture("CMRT/bloom");
-            steeringTexture = LoadTexture("CMRT/steering");
+            steeringTexture = null; // CMRT/steering.png is not present in Resources/CMRT/
 
             Font gearFont = CmrtHudTheme.OptiEdgarFont;
             Font labelFont = CmrtHudTheme.ArchivoMediumFont;

@@ -81,7 +81,7 @@ Shader "Aether/TrackSurface_URP"
             {
                 float4 positionCS : SV_POSITION;
                 float2 uv         : TEXCOORD0;
-                float4 sliceMeta  : TEXCOORD1; // x=slice, y=smoothness, z=isAsphalt, w=hasNormal
+                nointerpolation float4 sliceMeta : TEXCOORD1; // x=slice, y=smoothness, z=isAsphalt, w=hasNormal
                 float3 positionWS : TEXCOORD2;
                 float3 normalWS   : TEXCOORD3;
                 float4 tangentWS  : TEXCOORD4;
@@ -89,18 +89,23 @@ Shader "Aether/TrackSurface_URP"
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
+            float AetherHash21(float2 p)
+            {
+                float3 p3 = frac(float3(p.xyx) * 0.1031);
+                p3 += dot(p3, p3.yzx + 33.33);
+                return frac((p3.x + p3.y) * p3.z);
+            }
+
             half AetherHashNoise(float2 p)
             {
                 float2 i = floor(p);
                 float2 f = frac(p);
                 f = f * f * (3.0 - 2.0 * f);
-                float4 h = frac(sin(float4(
-                    dot(i, float2(127.1, 311.7)),
-                    dot(i + float2(1.0, 0.0), float2(127.1, 311.7)),
-                    dot(i + float2(0.0, 1.0), float2(127.1, 311.7)),
-                    dot(i + float2(1.0, 1.0), float2(127.1, 311.7))
-                )) * 43758.5453);
-                return (half)lerp(lerp(h.x, h.y, f.x), lerp(h.z, h.w, f.x), f.y);
+                float h00 = AetherHash21(i);
+                float h10 = AetherHash21(i + float2(1.0, 0.0));
+                float h01 = AetherHash21(i + float2(0.0, 1.0));
+                float h11 = AetherHash21(i + float2(1.0, 1.0));
+                return (half)lerp(lerp(h00, h10, f.x), lerp(h01, h11, f.x), f.y);
             }
 
             // Zero-texture multi-octave asphalt micro-aggregate normal (crisp chip-seal relief up close, zero far shimmer)
@@ -122,8 +127,8 @@ Shader "Aether/TrackSurface_URP"
             {
                 float2 cell = floor(uv);
                 float2 f = frac(uv) - 0.5;
-                float h1 = frac(sin(dot(cell, float2(127.1, 311.7))) * 43758.5453);
-                float h2 = frac(sin(dot(cell, float2(269.5, 183.3))) * 43758.5453);
+                float h1 = AetherHash21(cell);
+                float h2 = AetherHash21(cell + float2(19.19, 47.73));
                 float2 center = float2(h1 - 0.5, h2 - 0.5) * 0.45;
                 float2 d = f - center;
                 float dist = length(d) + 1e-4;
@@ -193,6 +198,7 @@ Shader "Aether/TrackSurface_URP"
                 half enablePuddleMirror = lerp(1.0h, (half)_AetherFeatureMaskB.x, ctrl);
                 half puddleBoost = lerp(1.0h, max(0.1h, (half)_AetherPuddleReflectBoost), ctrl);
 
+                half shaderTier = ctrl > 0.5h ? (half)_AetherShaderTier : 2.0h;
                 half wet = saturate((half)_W17TrackWetness);
                 half rain = saturate((half)_W17RainIntensity);
                 half puddleMask = 0.0h;
@@ -205,13 +211,15 @@ Shader "Aether/TrackSurface_URP"
                 {
                     // Multi-scale aggregate breakup + micro-cavity AO keeps main asphalt textured & tactile (never flat grey clay)
                     half aggMacro = AetherHashNoise(IN.positionWS.xz * 0.34);
-                    half aggGrain = AetherHashNoise(IN.positionWS.xz * 5.6);
+                    half aggGrain = shaderTier >= 0.5h ? AetherHashNoise(IN.positionWS.xz * 5.6) : 0.5h;
                     baseCol *= lerp(0.90h, 1.08h, aggMacro) * lerp(0.93h, 1.05h, aggGrain * detailFade);
-                    microAO = lerp(1.0h, lerp(0.84h, 1.0h, aggGrain), detailFade);
-
-                    // Procedural chip-seal tarmac normal relief even when _DetailNormalMap is unassigned!
-                    half2 procAggN = AetherAsphaltAggregateNormal(IN.positionWS.xz, detailFade * (1.0h - wet * 0.35h));
-                    nTS = normalize(half3(nTS.xy + procAggN * 0.52h, nTS.z));
+                    if (shaderTier >= 0.5h)
+                    {
+                        microAO = lerp(1.0h, lerp(0.84h, 1.0h, aggGrain), detailFade);
+                        // Procedural chip-seal tarmac normal relief even when _DetailNormalMap is unassigned!
+                        half2 procAggN = AetherAsphaltAggregateNormal(IN.positionWS.xz, detailFade * (1.0h - wet * 0.35h));
+                        nTS = normalize(half3(nTS.xy + procAggN * 0.52h, nTS.z));
+                    }
 
                     // Realistic dry asphalt calibrated smoothness (micro-grain aggregate + polished rubbered line)
                     half drySmooth = lerp(0.24h, 0.38h, aggMacro);
@@ -227,7 +235,7 @@ Shader "Aether/TrackSurface_URP"
                         // Multi-scale world-space spatial drainage basins + asphalt undulations
                         half basin = AetherHashNoise(IN.positionWS.xz * 0.055);
                         half med = AetherHashNoise(IN.positionWS.xz * 0.19 + float2(7.3, 13.1));
-                        half micro = AetherHashNoise(IN.positionWS.xz * 0.62);
+                        half micro = shaderTier >= 0.5h ? AetherHashNoise(IN.positionWS.xz * 0.62) : 0.5h;
                         half puddleHeight = basin * 0.56h + med * 0.30h + micro * 0.14h;
 
                         // Wet capillary rim around puddles + mirror-flat standing water core
@@ -242,11 +250,11 @@ Shader "Aether/TrackSurface_URP"
                         smoothness = max(smoothness, lerp(0.58h * wet, 0.985h, puddleMask));
                         nTS = normalize(lerp(nTS, half3(0, 0, 1), puddleMask * 0.94h));
 
-                        // Real-time animated raindrop ripple rings inside spatial puddles!
-                        if (enableRipples > 0.5h && rain > 0.05h && puddleMask > 0.12h)
+                        // Real-time animated raindrop ripple rings inside spatial puddles (Mid/High/Ultra only)!
+                        if (shaderTier >= 0.5h && enableRipples > 0.5h && rain > 0.05h && puddleMask > 0.12h)
                         {
                             half2 rip1 = AetherRainRippleLayer(IN.positionWS.xz * 1.85, _Time.y);
-                            half2 rip2 = AetherRainRippleLayer(IN.positionWS.xz * 2.75 + float2(3.7, 8.2), _Time.y * 1.13 + 0.41);
+                            half2 rip2 = shaderTier >= 1.5h ? AetherRainRippleLayer(IN.positionWS.xz * 2.75 + float2(3.7, 8.2), _Time.y * 1.13 + 0.41) : half2(0.0h, 0.0h);
                             half2 rippleN = (rip1 + rip2) * (0.28h * puddleMask * rain);
                             nTS = normalize(half3(nTS.xy + rippleN, nTS.z));
                         }
@@ -340,6 +348,7 @@ Shader "Aether/TrackSurface_URP"
             #pragma fragment ShadowFrag
             #pragma shader_feature_local_fragment _ALPHATEST_ON
             #pragma multi_compile_instancing
+            #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
 
@@ -356,6 +365,7 @@ Shader "Aether/TrackSurface_URP"
             CBUFFER_END
 
             float3 _LightDirection;
+            float3 _LightPosition;
 
             struct Attributes
             {
@@ -383,7 +393,12 @@ Shader "Aether/TrackSurface_URP"
                 OUT.sliceIdx = IN.uv1.x;
                 float3 posWS = TransformObjectToWorld(IN.positionOS.xyz);
                 float3 nrmWS = TransformObjectToWorldNormal(IN.normalOS);
-                float4 positionCS = TransformWorldToHClip(ApplyShadowBias(posWS, nrmWS, _LightDirection));
+                #if _CASTING_PUNCTUAL_LIGHT_SHADOW
+                    float3 lightDirWS = normalize(_LightPosition - posWS);
+                #else
+                    float3 lightDirWS = _LightDirection;
+                #endif
+                float4 positionCS = TransformWorldToHClip(ApplyShadowBias(posWS, nrmWS, lightDirWS));
                 #if UNITY_REVERSED_Z
                     positionCS.z = min(positionCS.z, positionCS.w * UNITY_NEAR_CLIP_VALUE);
                 #else
@@ -405,6 +420,77 @@ Shader "Aether/TrackSurface_URP"
                 }
                 #endif
                 return 0;
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "DepthOnly"
+            Tags { "LightMode"="DepthOnly" }
+            ZWrite On
+            ColorMask R
+            Cull Back
+
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex DepthVert
+            #pragma fragment DepthFrag
+            #pragma shader_feature_local_fragment _ALPHATEST_ON
+            #pragma multi_compile_instancing
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+            TEXTURE2D_ARRAY(_AlbedoArray);
+            SAMPLER(sampler_AlbedoArray);
+
+            CBUFFER_START(UnityPerMaterial)
+                float4 _BaseColor;
+                float _DetailTiling;
+                float _DetailScale;
+                float _Smoothness;
+                float _AlphaClip;
+                float _Cutoff;
+            CBUFFER_END
+
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                float2 uv0        : TEXCOORD0;
+                float2 uv1        : TEXCOORD1;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float2 uv         : TEXCOORD0;
+                nointerpolation float sliceIdx : TEXCOORD1;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            Varyings DepthVert(Attributes IN)
+            {
+                Varyings OUT;
+                UNITY_SETUP_INSTANCE_ID(IN);
+                UNITY_TRANSFER_INSTANCE_ID(IN, OUT);
+                OUT.uv = IN.uv0;
+                OUT.sliceIdx = IN.uv1.x;
+                OUT.positionCS = TransformObjectToHClip(IN.positionOS.xyz);
+                return OUT;
+            }
+
+            half DepthFrag(Varyings IN) : SV_Target
+            {
+                UNITY_SETUP_INSTANCE_ID(IN);
+                #ifdef _ALPHATEST_ON
+                if (_AlphaClip > 0.5)
+                {
+                    int idx = max(0, (int)round(IN.sliceIdx));
+                    half a = SAMPLE_TEXTURE2D_ARRAY(_AlbedoArray, sampler_AlbedoArray, IN.uv, idx).a;
+                    clip(a - (half)_Cutoff);
+                }
+                #endif
+                return IN.positionCS.z;
             }
             ENDHLSL
         }
@@ -508,6 +594,77 @@ Shader "Aether/TrackSurface_URP"
                 half wetSpec = pow(ndh, 36.0h) * wet * 0.45h;
                 half3 col = albedo * (SampleSH(nWS) + (half3)mainLight.color * (ndotl * mainLight.shadowAttenuation)) + (half3)mainLight.color * (wetSpec + drySheen);
                 return half4(MixFog(col, IN.fogFactor), 1.0h);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "DepthOnly"
+            Tags { "LightMode"="DepthOnly" }
+            ZWrite On
+            ColorMask R
+            Cull Back
+
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex DepthVertMob
+            #pragma fragment DepthFragMob
+            #pragma shader_feature_local_fragment _ALPHATEST_ON
+            #pragma multi_compile_instancing
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+            TEXTURE2D_ARRAY(_AlbedoArray);
+            SAMPLER(sampler_AlbedoArray);
+
+            CBUFFER_START(UnityPerMaterial)
+                float4 _BaseColor;
+                float _DetailTiling;
+                float _DetailScale;
+                float _Smoothness;
+                float _AlphaClip;
+                float _Cutoff;
+            CBUFFER_END
+
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                float2 uv0        : TEXCOORD0;
+                float2 uv1        : TEXCOORD1;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float2 uv         : TEXCOORD0;
+                nointerpolation float sliceIdx : TEXCOORD1;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            Varyings DepthVertMob(Attributes IN)
+            {
+                Varyings OUT;
+                UNITY_SETUP_INSTANCE_ID(IN);
+                UNITY_TRANSFER_INSTANCE_ID(IN, OUT);
+                OUT.uv = IN.uv0;
+                OUT.sliceIdx = IN.uv1.x;
+                OUT.positionCS = TransformObjectToHClip(IN.positionOS.xyz);
+                return OUT;
+            }
+
+            half DepthFragMob(Varyings IN) : SV_Target
+            {
+                UNITY_SETUP_INSTANCE_ID(IN);
+                #ifdef _ALPHATEST_ON
+                if (_AlphaClip > 0.5)
+                {
+                    int idx = max(0, (int)round(IN.sliceIdx));
+                    half a = SAMPLE_TEXTURE2D_ARRAY(_AlbedoArray, sampler_AlbedoArray, IN.uv, idx).a;
+                    clip(a - (half)_Cutoff);
+                }
+                #endif
+                return IN.positionCS.z;
             }
             ENDHLSL
         }

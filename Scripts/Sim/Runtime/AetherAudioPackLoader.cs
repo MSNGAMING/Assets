@@ -164,51 +164,66 @@ namespace Aether.Sim
 
                 long blobStart = ms.Position;
                 AetherLoadedAudioPack pack = new AetherLoadedAudioPack { Mapping = mapping };
-
-                foreach (var e in entries)
+                try
                 {
-                    if (e.codec != CodecPcm16)
+                    foreach (var e in entries)
                     {
-                        Debug.LogWarning($"[AetherAudioPack] Clip '{e.id}' uses codec {e.codec} (non-PCM16); rebuild pack as PCM16 for zero-dependency runtime loading.");
-                        continue;
-                    }
-
-                    if (e.len < 2 || e.sr == 0)
-                        continue;
-
-                    long absPos = blobStart + (long)e.off;
-                    if (absPos < blobStart || absPos + e.len > rawBytes.Length)
-                        continue;
-
-                    int totalSamples = (int)(e.len / 2);
-                    int channels = Mathf.Max(1, e.ch);
-                    int frames = totalSamples / channels;
-                    if (frames <= 0) continue;
-
-                    // Downmix multi-channel cockpit samples to balanced centered mono so L/R ears
-                    // receive equal energy (fixes right-ear bias on asymmetric AC FMOD mic recordings)
-                    float[] pcmMono = new float[frames];
-                    const float invScale = 1f / 32768f;
-                    float invCh = 1f / channels;
-                    int byteIdx = (int)absPos;
-                    for (int fr = 0; fr < frames; fr++)
-                    {
-                        float sum = 0f;
-                        for (int ch = 0; ch < channels; ch++)
+                        if (e.codec != CodecPcm16)
                         {
-                            short sample = (short)(rawBytes[byteIdx] | (rawBytes[byteIdx + 1] << 8));
-                            sum += sample * invScale;
-                            byteIdx += 2;
+                            Debug.LogWarning($"[AetherAudioPack] Clip '{e.id}' uses codec {e.codec} (non-PCM16); rebuild pack as PCM16 for zero-dependency runtime loading.");
+                            continue;
                         }
-                        pcmMono[fr] = sum * invCh;
+
+                        if (e.len < 2 || e.ch < 1 || e.ch > 8 || e.sr < 1 || e.sr > 384000)
+                        {
+                            Debug.LogWarning($"[AetherAudioPack] Skipping '{e.id}': invalid header (len={e.len}, ch={e.ch}, sr={e.sr}).");
+                            continue;
+                        }
+
+                        ulong remaining = rawBytes.Length > blobStart ? (ulong)(rawBytes.Length - blobStart) : 0UL;
+                        if (e.off > remaining || e.len > remaining - e.off)
+                            continue;
+                        long absPos = blobStart + (long)e.off;
+
+                        int channels = e.ch;
+                        int frameBytes = 2 * channels;
+                        if (e.len % (ulong)frameBytes != 0UL)
+                        {
+                            Debug.LogWarning($"[AetherAudioPack] Clip '{e.id}' has unaligned PCM16 length {e.len} for {channels} ch; truncating partial frame.");
+                        }
+                        int frames = (int)(e.len / (ulong)frameBytes);
+                        if (frames <= 0) continue;
+
+                        // Downmix multi-channel cockpit samples to balanced centered mono so L/R ears
+                        // receive equal energy (fixes right-ear bias on asymmetric AC FMOD mic recordings)
+                        float[] pcmMono = new float[frames];
+                        const float invScale = 1f / 32768f;
+                        float invCh = 1f / channels;
+                        int byteIdx = (int)absPos;
+                        for (int fr = 0; fr < frames; fr++)
+                        {
+                            float sum = 0f;
+                            for (int ch = 0; ch < channels; ch++)
+                            {
+                                short sample = (short)(rawBytes[byteIdx] | (rawBytes[byteIdx + 1] << 8));
+                                sum += sample * invScale;
+                                byteIdx += 2;
+                            }
+                            pcmMono[fr] = sum * invCh;
+                        }
+
+                        AudioClip clip = AudioClip.Create(e.id, frames, 1, (int)e.sr, stream: false);
+                        clip.SetData(pcmMono, 0);
+                        pack.Clips[e.id] = clip;
                     }
 
-                    AudioClip clip = AudioClip.Create(e.id, frames, 1, (int)e.sr, stream: false);
-                    clip.SetData(pcmMono, 0);
-                    pack.Clips[e.id] = clip;
+                    return pack;
                 }
-
-                return pack;
+                catch
+                {
+                    pack.Dispose();
+                    throw;
+                }
             }
         }
     }
