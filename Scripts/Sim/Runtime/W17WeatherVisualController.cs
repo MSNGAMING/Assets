@@ -245,6 +245,12 @@ namespace Aether.Driving
                 {
                     lastGiRefreshWet = currentWetnessVisual;
                     DynamicGI.UpdateEnvironment();
+                    ReflectionProbe[] probes = FindObjectsByType<ReflectionProbe>(FindObjectsSortMode.None);
+                    for (int i = 0; i < probes.Length; i++)
+                    {
+                        if (probes[i] != null && probes[i].enabled && probes[i].mode == ReflectionProbeMode.Realtime)
+                            probes[i].RenderProbe();
+                    }
                 }
             }
         }
@@ -467,6 +473,10 @@ namespace Aether.Driving
 
                 if (rain01 > 0.01f || wet01 > 0.01f)
                 {
+                    Camera mainCam = targetCamera != null ? targetCamera : Camera.main;
+                    float farClip = mainCam != null ? Mathf.Clamp(mainCam.farClipPlane, 600f, 1000f) : 900f;
+                    float minHorizonFog = 1.55f / farClip;
+
                     RenderSettings.fog = true;
                     RenderSettings.fogMode = FogMode.ExponentialSquared;
                     float mist = Mathf.Clamp01(rain01 * 0.85f + wet01 * 0.15f);
@@ -476,7 +486,8 @@ namespace Aether.Driving
                         heavyRainFogColor.b * todScale,
                         1f);
                     RenderSettings.fogColor = Color.Lerp(dryFogColor, scaledRainFog, mist);
-                    RenderSettings.fogDensity = Mathf.Lerp(dryFogEnabled ? dryFogDensity : 0.0002f, heavyRainFogDensity, mist);
+                    float baseDryFog = Mathf.Max(dryFogEnabled ? dryFogDensity : minHorizonFog, minHorizonFog);
+                    RenderSettings.fogDensity = Mathf.Lerp(baseDryFog, Mathf.Max(heavyRainFogDensity, minHorizonFog), mist);
                 }
                 else
                 {

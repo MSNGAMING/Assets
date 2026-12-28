@@ -247,11 +247,16 @@ namespace Aether.Pipeline
                 sunLight.color = sunColor;
                 sunLight.intensity = sunIntensity;
                 sunLight.shadows = LightShadows.Soft;
-                sunLight.shadowStrength = preset == AetherTimeOfDayPreset.Night ? 0.65f : 0.92f;
-                sunLight.shadowBias = 0.03f;
-                sunLight.shadowNormalBias = 0.28f;
+                sunLight.shadowStrength = preset == AetherTimeOfDayPreset.Night ? 0.65f : 0.90f;
+                sunLight.shadowBias = 0.04f;
+                sunLight.shadowNormalBias = 0.35f;
+                sunLight.shadowNearPlane = 0.10f;
                 RenderSettings.sun = sunLight;
             }
+
+            Camera mainCam = Camera.main;
+            float activeFarClip = mainCam != null ? Mathf.Clamp(mainCam.farClipPlane, 600f, 1000f) : 900f;
+            float minHorizonFog = 1.55f / activeFarClip;
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
             RenderSettings.ambientSkyColor = skyAmbient;
@@ -260,7 +265,7 @@ namespace Aether.Pipeline
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogColor = fogColor;
-            RenderSettings.fogDensity = fogDensity;
+            RenderSettings.fogDensity = Mathf.Max(fogDensity, minHorizonFog);
 
             // Push live atmospheric uniforms to Aether_BroadcastSky_URP
             Shader.SetGlobalFloat(TodActiveId, 1f);
@@ -298,6 +303,7 @@ namespace Aether.Pipeline
             W17WeatherVisualController wxCtrl = FindAnyObjectByType<W17WeatherVisualController>();
             if (wxCtrl != null) wxCtrl.SyncDryBaselineFromScene();
             DynamicGI.UpdateEnvironment();
+            RefreshSceneReflectionProbes();
 
             if (!forcedUnlitSuppressed)
             {
@@ -661,6 +667,17 @@ namespace Aether.Pipeline
                         break;
                     }
                 }
+            }
+        }
+
+        private static void RefreshSceneReflectionProbes()
+        {
+            ReflectionProbe[] probes = FindObjectsByType<ReflectionProbe>(FindObjectsSortMode.None);
+            for (int i = 0; i < probes.Length; i++)
+            {
+                ReflectionProbe p = probes[i];
+                if (p == null || !p.enabled || p.mode != ReflectionProbeMode.Realtime) continue;
+                p.RenderProbe();
             }
         }
     }

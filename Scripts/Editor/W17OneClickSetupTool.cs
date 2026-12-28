@@ -887,20 +887,20 @@ namespace Aether.EditorTools
             QualitySettings.antiAliasing = 2; // Crisp 2x MSAA at native res = sharp edges + locked 60 FPS
             QualitySettings.shadowResolution = ShadowResolution.High;
             QualitySettings.shadowCascades = 2;
-            QualitySettings.shadowDistance = 95f;
-            QualitySettings.lodBias = 1.25f;
+            QualitySettings.shadowDistance = 70f;
+            QualitySettings.lodBias = 1.15f;
             QualitySettings.skinWeights = SkinWeights.FourBones;
 
-            // Tune active URP Pipeline Asset (SRP Batcher ON, 2x MSAA, 2048px shadows, 95m, HDR, no wasted depth/opaque copy)
+            // Tune active URP Pipeline Asset (SRP Batcher ON, 2x MSAA, 2048px 2-cascade shadows @ 70m, tiered HDR off for mid baseline)
             ConfigureActiveUrpAssetFor60HzFidelity();
 
             Camera mainCam = Camera.main;
             if (mainCam != null)
             {
-                mainCam.allowHDR = true;
+                mainCam.allowHDR = false;
                 mainCam.allowMSAA = true;
-                mainCam.nearClipPlane = Mathf.Max(mainCam.nearClipPlane, 0.15f);
-                mainCam.farClipPlane = Mathf.Max(mainCam.farClipPlane, 2200f);
+                mainCam.nearClipPlane = 0.20f;
+                mainCam.farClipPlane = 1000f;
                 EditorUtility.SetDirty(mainCam);
             }
 
@@ -944,7 +944,8 @@ namespace Aether.EditorTools
                     "• 60 Hz Phase-Locked FixedUpdate (0.01667s) + Incremental GC\n" +
                     "• Linear Color Space + Vulkan (GLES3 fallback) + MT Rendering + Graphics Jobs\n" +
                     "• IL2CPP ARM64 (OptimizeSpeed) + Android API 26+ (Linear Haptics)\n" +
-                    "• URP SRP Batcher ON, 2x MSAA, 2048px 2-Cascade Shadows (95m), Full-Res Aniso Textures",
+                    "• URP SRP Batcher ON, 2x MSAA, 2048px 2-Cascade Shadows (70m), 0.2m/1000m Clips\n" +
+                    "• Tip: Run Tools -> Aether -> Mobile Graphics Baseline to enforce tiered HDR across all URP assets.",
                     "OK");
             }
         }
@@ -962,9 +963,9 @@ namespace Aether.EditorTools
                 SerializedObject so = new SerializedObject(rp);
                 SetSpFloat(so, "m_RenderScale", 1.0f);
                 SetSpInt(so, "m_MSAA", 2);
-                SetSpBool(so, "m_SupportsHDR", true);
+                SetSpBool(so, "m_SupportsHDR", false);
                 SetSpBool(so, "m_UseSRPBatcher", true);
-                SetSpFloat(so, "m_ShadowDistance", 95f);
+                SetSpFloat(so, "m_ShadowDistance", 70f);
                 SetSpInt(so, "m_ShadowCascadeCount", 2);
                 SetSpInt(so, "m_MainLightShadowmapResolution", 2048);
                 SetSpBool(so, "m_SoftShadowsSupported", true);

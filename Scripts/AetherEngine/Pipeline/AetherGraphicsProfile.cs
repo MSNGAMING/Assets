@@ -69,27 +69,29 @@ namespace Aether.Pipeline
         [Range(0.50f, 1.25f)] public float RenderScale = 0.90f;
         [Range(0.55f, 1.00f)] public float DynamicResMinScale = 0.72f;
         public bool EnableDynamicThermalScaler = true;
+        public bool EnableHdr = false;
         [Range(2, 8)] public int PhysicsSubSteps = 5;
 
         [Header("Shadows & Anti-Aliasing")]
-        [Range(0f, 200f)] public float ShadowDistanceM = 80f;
-        [Range(1, 4)] public int ShadowCascades = 2;
-        [Range(1, 4)] public int MsaaSamples = 2;
+        [Range(0f, 80f)] public float ShadowDistanceM = 55f;
+        [Range(1, 2)] public int ShadowCascades = 1;
+        [Range(2, 4)] public int MsaaSamples = 2;
         [Range(0f, 1f)] public float UnderbodyContactShadowOpacity = 0.78f;
 
         [Header("Geometry, Textures & Spherical Culling")]
         [Range(0.50f, 2.00f)] public float LodBias = 1.05f;
         [Range(0, 2)] public int TextureMipmapLimit = 0;
         public AnisotropicFiltering AnisoMode = AnisotropicFiltering.ForceEnable;
-        [Range(600f, 3500f)] public float FarClipM = 2400f;
-        [Range(150f, 1600f)] public float FoliageCullDistanceM = 900f;
-        [Range(100f, 1000f)] public float PropsCullDistanceM = 450f;
+        [Range(0.10f, 0.30f)] public float NearClipM = 0.20f;
+        [Range(600f, 1000f)] public float FarClipM = 850f;
+        [Range(150f, 900f)] public float FoliageCullDistanceM = 520f;
+        [Range(100f, 550f)] public float PropsCullDistanceM = 260f;
 
         [Header("Reflections & Real-Time Mirrors")]
         public AetherReflectionMode ReflectionMode = AetherReflectionMode.BakedProbe;
         [Range(64, 512)] public int MirrorResolution = 256;
         [Range(15, 60)] public int MirrorRefreshHz = 30;
-        [Range(80f, 600f)] public float MirrorCullDistanceM = 280f;
+        [Range(80f, 500f)] public float MirrorCullDistanceM = 260f;
         [Range(0f, 1.5f)] public float PuddleReflectionIntensity = 1.0f;
         [Range(0f, 1.5f)] public float HemisphereReflectStrength = 0.65f;
 
@@ -132,17 +134,19 @@ namespace Aether.Pipeline
                         RenderScale = 0.72f,
                         DynamicResMinScale = 0.60f,
                         EnableDynamicThermalScaler = true,
+                        EnableHdr = false,
                         PhysicsSubSteps = 3,
-                        ShadowDistanceM = 32f,
+                        ShadowDistanceM = 45f,
                         ShadowCascades = 1,
-                        MsaaSamples = 1,
+                        MsaaSamples = 2,
                         UnderbodyContactShadowOpacity = 0.88f,
-                        LodBias = 0.72f,
+                        LodBias = 0.75f,
                         TextureMipmapLimit = 1,
                         AnisoMode = AnisotropicFiltering.Enable,
-                        FarClipM = 1200f,
-                        FoliageCullDistanceM = 400f,
-                        PropsCullDistanceM = 200f,
+                        NearClipM = 0.20f,
+                        FarClipM = 700f,
+                        FoliageCullDistanceM = 360f,
+                        PropsCullDistanceM = 180f,
                         ReflectionMode = AetherReflectionMode.HemisphereAnalytical,
                         MirrorResolution = 128,
                         MirrorRefreshHz = 20,
@@ -155,7 +159,6 @@ namespace Aether.Pipeline
                             AetherGraphicsFeatures.TrackPuddles |
                             AetherGraphicsFeatures.HemisphereReflectionFallback |
                             AetherGraphicsFeatures.UnderbodyContactShadow |
-                            AetherGraphicsFeatures.PostProcessTonemapping |
                             AetherGraphicsFeatures.SphericalLayerCulling
                     };
 
@@ -164,20 +167,22 @@ namespace Aether.Pipeline
                     {
                         Tier = AetherHardwareTier.MobileMid,
                         TargetFps = 60,
-                        RenderScale = 0.90f,
-                        DynamicResMinScale = 0.76f,
+                        RenderScale = 0.88f,
+                        DynamicResMinScale = 0.75f,
                         EnableDynamicThermalScaler = true,
+                        EnableHdr = false,
                         PhysicsSubSteps = 4,
-                        ShadowDistanceM = 72f,
-                        ShadowCascades = 2,
+                        ShadowDistanceM = 55f,
+                        ShadowCascades = 1,
                         MsaaSamples = 2,
                         UnderbodyContactShadowOpacity = 0.82f,
-                        LodBias = 0.90f,
+                        LodBias = 0.92f,
                         TextureMipmapLimit = 0,
                         AnisoMode = AnisotropicFiltering.ForceEnable,
-                        FarClipM = 1800f,
-                        FoliageCullDistanceM = 680f,
-                        PropsCullDistanceM = 320f,
+                        NearClipM = 0.20f,
+                        FarClipM = 850f,
+                        FoliageCullDistanceM = 520f,
+                        PropsCullDistanceM = 260f,
                         ReflectionMode = AetherReflectionMode.BakedProbe,
                         MirrorResolution = 192,
                         MirrorRefreshHz = 30,
@@ -195,9 +200,7 @@ namespace Aether.Pipeline
                             AetherGraphicsFeatures.HemisphereReflectionFallback |
                             AetherGraphicsFeatures.UnderbodyContactShadow |
                             AetherGraphicsFeatures.VolumetricSprayAndSmoke |
-                            AetherGraphicsFeatures.HdrPlankSparks |
                             AetherGraphicsFeatures.BroadcastClouds |
-                            AetherGraphicsFeatures.PostProcessTonemapping |
                             AetherGraphicsFeatures.SphericalLayerCulling
                     };
 
@@ -206,55 +209,60 @@ namespace Aether.Pipeline
                     {
                         Tier = AetherHardwareTier.MobileMidPlus,
                         TargetFps = 60,
-                        RenderScale = 0.95f,
-                        DynamicResMinScale = 0.80f,
+                        RenderScale = 0.94f,
+                        DynamicResMinScale = 0.78f,
                         EnableDynamicThermalScaler = true,
+                        EnableHdr = false,
                         PhysicsSubSteps = 5,
-                        ShadowDistanceM = 95f,
+                        ShadowDistanceM = 65f,
                         ShadowCascades = 2,
                         MsaaSamples = 2,
                         UnderbodyContactShadowOpacity = 0.78f,
                         LodBias = 1.05f,
                         TextureMipmapLimit = 0,
                         AnisoMode = AnisotropicFiltering.ForceEnable,
-                        FarClipM = 2200f,
-                        FoliageCullDistanceM = 860f,
-                        PropsCullDistanceM = 420f,
+                        NearClipM = 0.20f,
+                        FarClipM = 900f,
+                        FoliageCullDistanceM = 620f,
+                        PropsCullDistanceM = 320f,
                         ReflectionMode = AetherReflectionMode.BakedProbe,
                         MirrorResolution = 256,
                         MirrorRefreshHz = 30,
-                        MirrorCullDistanceM = 260f,
+                        MirrorCullDistanceM = 240f,
                         PuddleReflectionIntensity = 0.95f,
                         HemisphereReflectStrength = 0.45f,
                         ShaderQualityTier = 2,
                         ParticleBudgetScale = 0.85f,
                         Features =
-                            AetherGraphicsFeatures.All & ~AetherGraphicsFeatures.RealTimeMirrors
+                            AetherGraphicsFeatures.All &
+                            ~(AetherGraphicsFeatures.RealTimeMirrors | AetherGraphicsFeatures.PostProcessBloom | AetherGraphicsFeatures.HdrPlankSparks)
                     };
 
                 case AetherHardwareTier.MobileHigh:
                     return new AetherGraphicsSettings
                     {
                         Tier = AetherHardwareTier.MobileHigh,
-                        TargetFps = 90,
+                        TargetFps = 60,
                         RenderScale = 1.00f,
                         DynamicResMinScale = 0.82f,
                         EnableDynamicThermalScaler = true,
+                        EnableHdr = true,
                         PhysicsSubSteps = 6,
-                        ShadowDistanceM = 115f,
-                        ShadowCascades = 3,
+                        ShadowDistanceM = 70f,
+                        ShadowCascades = 2,
                         MsaaSamples = 4,
                         UnderbodyContactShadowOpacity = 0.75f,
-                        LodBias = 1.20f,
+                        LodBias = 1.15f,
                         TextureMipmapLimit = 0,
                         AnisoMode = AnisotropicFiltering.ForceEnable,
-                        FarClipM = 2600f,
-                        FoliageCullDistanceM = 1100f,
-                        PropsCullDistanceM = 560f,
+                        NearClipM = 0.20f,
+                        FarClipM = 1000f,
+                        FoliageCullDistanceM = 720f,
+                        PropsCullDistanceM = 380f,
                         ReflectionMode = AetherReflectionMode.BakedProbe,
                         MirrorResolution = 256,
-                        MirrorRefreshHz = 45,
-                        MirrorCullDistanceM = 340f,
+                        MirrorRefreshHz = 30,
+                        MirrorCullDistanceM = 300f,
                         PuddleReflectionIntensity = 1.05f,
                         HemisphereReflectStrength = 0.35f,
                         ShaderQualityTier = 2,
@@ -266,25 +274,27 @@ namespace Aether.Pipeline
                     return new AetherGraphicsSettings
                     {
                         Tier = AetherHardwareTier.MobileUltraWide,
-                        TargetFps = 90,
+                        TargetFps = 60,
                         RenderScale = 0.92f, // Compensates for 20:9 / 21:9 extra horizontal pixel fill
                         DynamicResMinScale = 0.76f,
                         EnableDynamicThermalScaler = true,
+                        EnableHdr = true,
                         PhysicsSubSteps = 6,
-                        ShadowDistanceM = 115f,
-                        ShadowCascades = 3,
+                        ShadowDistanceM = 75f,
+                        ShadowCascades = 2,
                         MsaaSamples = 4,
                         UnderbodyContactShadowOpacity = 0.75f,
-                        LodBias = 1.25f,
+                        LodBias = 1.20f,
                         TextureMipmapLimit = 0,
                         AnisoMode = AnisotropicFiltering.ForceEnable,
-                        FarClipM = 2800f,
-                        FoliageCullDistanceM = 1150f,
-                        PropsCullDistanceM = 580f,
+                        NearClipM = 0.20f,
+                        FarClipM = 1000f,
+                        FoliageCullDistanceM = 760f,
+                        PropsCullDistanceM = 400f,
                         ReflectionMode = AetherReflectionMode.BakedProbe,
                         MirrorResolution = 256,
-                        MirrorRefreshHz = 45,
-                        MirrorCullDistanceM = 360f,
+                        MirrorRefreshHz = 30,
+                        MirrorCullDistanceM = 320f,
                         PuddleReflectionIntensity = 1.10f,
                         HemisphereReflectStrength = 0.35f,
                         ShaderQualityTier = 3,
@@ -297,29 +307,31 @@ namespace Aether.Pipeline
                     return new AetherGraphicsSettings
                     {
                         Tier = AetherHardwareTier.MobileUltra,
-                        TargetFps = 120,
+                        TargetFps = 90,
                         RenderScale = 1.00f,
                         DynamicResMinScale = 0.82f,
                         EnableDynamicThermalScaler = true,
+                        EnableHdr = true,
                         PhysicsSubSteps = 6,
-                        ShadowDistanceM = 135f,
-                        ShadowCascades = 4,
+                        ShadowDistanceM = 80f,
+                        ShadowCascades = 2,
                         MsaaSamples = 4,
                         UnderbodyContactShadowOpacity = 0.72f,
-                        LodBias = 1.40f,
+                        LodBias = 1.30f,
                         TextureMipmapLimit = 0,
                         AnisoMode = AnisotropicFiltering.ForceEnable,
-                        FarClipM = 3200f,
-                        FoliageCullDistanceM = 1350f,
-                        PropsCullDistanceM = 700f,
+                        NearClipM = 0.20f,
+                        FarClipM = 1000f,
+                        FoliageCullDistanceM = 820f,
+                        PropsCullDistanceM = 420f,
                         ReflectionMode = AetherReflectionMode.BakedProbe,
-                        MirrorResolution = 384,
-                        MirrorRefreshHz = 60,
-                        MirrorCullDistanceM = 450f,
+                        MirrorResolution = 256,
+                        MirrorRefreshHz = 45,
+                        MirrorCullDistanceM = 360f,
                         PuddleReflectionIntensity = 1.15f,
                         HemisphereReflectStrength = 0.30f,
                         ShaderQualityTier = 3,
-                        ParticleBudgetScale = 1.25f,
+                        ParticleBudgetScale = 1.15f,
                         Features = AetherGraphicsFeatures.All
                     };
             }

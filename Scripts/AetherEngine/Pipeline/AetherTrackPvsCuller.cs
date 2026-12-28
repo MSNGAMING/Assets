@@ -20,7 +20,7 @@ namespace Aether.Pipeline
 
         [Header("Spatial Grid PVS Topology")]
         [SerializeField, Range(60f, 320f)] private float cellSizeM = 160f;
-        [SerializeField, Range(300f, 3000f)] private float horizonVisibilityRadiusM = 1800f;
+        [SerializeField, Range(300f, 1200f)] private float horizonVisibilityRadiusM = 950f;
         [SerializeField, Range(40f, 300f)] private float alwaysVisibleLargeMeshRadiusM = 110f;
 
         private readonly Dictionary<long, int> cellKeyToIndex = new Dictionary<long, int>(128);

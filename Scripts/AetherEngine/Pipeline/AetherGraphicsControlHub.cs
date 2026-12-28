@@ -224,9 +224,12 @@ namespace Aether.Pipeline
             QualitySettings.anisotropicFiltering = activeSettings.AnisoMode;
             QualitySettings.globalTextureMipmapLimit = Mathf.Clamp(activeSettings.TextureMipmapLimit, 0, 2);
             QualitySettings.lodBias = Mathf.Clamp(activeSettings.LodBias, 0.50f, 2.00f);
-            QualitySettings.shadowDistance = Mathf.Clamp(activeSettings.ShadowDistanceM, 0f, 200f);
-            QualitySettings.shadowCascades = Mathf.Clamp(activeSettings.ShadowCascades, 1, 4);
-            QualitySettings.antiAliasing = activeSettings.MsaaSamples <= 1 ? 0 : activeSettings.MsaaSamples;
+            float clampedShadowDist = Mathf.Clamp(activeSettings.ShadowDistanceM, 0f, 80f);
+            int clampedCascades = Mathf.Clamp(activeSettings.ShadowCascades, 1, 2);
+            int clampedMsaa = activeSettings.MsaaSamples >= 4 ? 4 : 2;
+            QualitySettings.shadowDistance = clampedShadowDist;
+            QualitySettings.shadowCascades = clampedCascades;
+            QualitySettings.antiAliasing = clampedMsaa;
 
 #if !UNITY_EDITOR
             UniversalRenderPipelineAsset urp =
@@ -241,9 +244,10 @@ namespace Aether.Pipeline
                     : Mathf.Clamp(currentDynamicRenderScale, 0.75f, 1.25f);
 
                 urp.renderScale = effectiveScale;
-                urp.shadowDistance = Mathf.Clamp(activeSettings.ShadowDistanceM, 0f, 200f);
-                urp.shadowCascadeCount = Mathf.Clamp(activeSettings.ShadowCascades, 1, 4);
-                urp.msaaSampleCount = activeSettings.MsaaSamples >= 4 ? 4 : (activeSettings.MsaaSamples >= 2 ? 2 : 1);
+                urp.supportsHDR = activeSettings.EnableHdr;
+                urp.shadowDistance = clampedShadowDist;
+                urp.shadowCascadeCount = clampedCascades;
+                urp.msaaSampleCount = clampedMsaa;
             }
 #endif
         }
@@ -263,13 +267,21 @@ namespace Aether.Pipeline
                 cachedVolume.profile = runtimeVolumeProfileClone;
             }
 
-            bool wantBloom = activeSettings.HasFeature(AetherGraphicsFeatures.PostProcessBloom);
-            bool wantTonemap = activeSettings.HasFeature(AetherGraphicsFeatures.PostProcessTonemapping);
+            bool wantBloom = activeSettings.EnableHdr && activeSettings.HasFeature(AetherGraphicsFeatures.PostProcessBloom);
+            bool wantTonemap = activeSettings.EnableHdr && activeSettings.HasFeature(AetherGraphicsFeatures.PostProcessTonemapping);
 
             if (runtimeVolumeProfileClone.TryGet(out Bloom bloom))
                 bloom.active = wantBloom;
             if (runtimeVolumeProfileClone.TryGet(out Tonemapping tonemap))
                 tonemap.active = wantTonemap;
+
+            // Strip heavy desktop-only effects from mobile TBDR GPUs
+            if (runtimeVolumeProfileClone.TryGet(out MotionBlur mb))
+                mb.active = false;
+            if (runtimeVolumeProfileClone.TryGet(out DepthOfField dof))
+                dof.active = false;
+            if (runtimeVolumeProfileClone.TryGet(out FilmGrain fg))
+                fg.active = false;
         }
 
         private void PushCameraCulling()
@@ -277,7 +289,20 @@ namespace Aether.Pipeline
             Camera cam = Camera.main;
             if (cam == null) return;
 
-            cam.farClipPlane = Mathf.Clamp(activeSettings.FarClipM, 600f, 3500f);
+            cam.nearClipPlane = Mathf.Clamp(activeSettings.NearClipM, 0.1f, 0.3f);
+            cam.farClipPlane = Mathf.Clamp(activeSettings.FarClipM, 600f, 1000f);
+            cam.allowHDR = activeSettings.EnableHdr;
+            cam.allowMSAA = activeSettings.MsaaSamples >= 2;
+
+            UniversalAdditionalCameraData uac = cam.GetComponent<UniversalAdditionalCameraData>();
+            if (uac != null)
+            {
+                uac.renderPostProcessing = activeSettings.EnableHdr &&
+                    (activeSettings.HasFeature(AetherGraphicsFeatures.PostProcessBloom) ||
+                     activeSettings.HasFeature(AetherGraphicsFeatures.PostProcessTonemapping));
+                uac.antialiasing = AntialiasingMode.None; // Hardware 2x/4x MSAA beats post-process TAA/FXAA on mobile TBDR GPUs
+            }
+
             cam.layerCullSpherical = activeSettings.HasFeature(AetherGraphicsFeatures.SphericalLayerCulling);
 
             float[] dists = cam.layerCullDistances;
@@ -285,8 +310,8 @@ namespace Aether.Pipeline
 
             int foliageLayer = LayerMask.NameToLayer("Foliage");
             int propsLayer = LayerMask.NameToLayer("Props");
-            if (foliageLayer >= 0) dists[foliageLayer] = activeSettings.FoliageCullDistanceM;
-            if (propsLayer >= 0) dists[propsLayer] = activeSettings.PropsCullDistanceM;
+            if (foliageLayer >= 0) dists[foliageLayer] = Mathf.Min(activeSettings.FoliageCullDistanceM, cam.farClipPlane);
+            if (propsLayer >= 0) dists[propsLayer] = Mathf.Min(activeSettings.PropsCullDistanceM, cam.farClipPlane);
             cam.layerCullDistances = dists;
         }
 
