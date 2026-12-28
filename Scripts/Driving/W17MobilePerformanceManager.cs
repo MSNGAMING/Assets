@@ -71,27 +71,27 @@ namespace Aether.Driving
             switch (resolved)
             {
                 case MobileTier.Budget45Fps:
-                    // Low-end / Battery mobile: locked smooth 60 FPS via 0.76x 3D renderScale & half-res mips
+                    // Low-end / Battery mobile: locked 60 FPS, 1 cascade / 45m, 2x MSAA, LDR, 700m far clip
                     Application.targetFrameRate = 60;
-                    ApplyUrpAndQualitySettings(36f, 1, 0, 0.78f, 0.76f, mipLimit: 1);
-                    ApplySphericalCullDistances(450f, 220f);
+                    ApplyUrpAndQualitySettings(45f, 1, 2, 0.78f, 0.74f, mipLimit: 1, enableHdr: false, farClipM: 700f);
+                    ApplySphericalCullDistances(360f, 180f);
                     if (vehiclePhysics != null) vehiclePhysics.SetPhysicsSubSteps(3);
                     break;
 
                 case MobileTier.MidTier60Fps:
-                    // Mid-range mobile: locked 60 FPS, crisp 0.92x 3D renderScale, 2x MSAA, 2 shadow cascades
+                    // Mid-range mobile: locked 60 FPS, 1 cascade / 55m, 2x MSAA, LDR, 850m far clip
                     Application.targetFrameRate = midTierTargetFps;
-                    ApplyUrpAndQualitySettings(78f, 2, 2, 1.10f, 0.92f, mipLimit: 0);
-                    ApplySphericalCullDistances(840f, 420f);
+                    ApplyUrpAndQualitySettings(55f, 1, 2, 0.96f, 0.90f, mipLimit: 0, enableHdr: false, farClipM: 850f);
+                    ApplySphericalCullDistances(520f, 260f);
                     if (vehiclePhysics != null) vehiclePhysics.SetPhysicsSubSteps(midTierPhysicsSubSteps);
                     break;
 
                 case MobileTier.Flagship90Fps:
-                    // High-end / Flagship Ultra mobile: native 1.0x renderScale, 3 cascades, locked 90/120 Hz cadence
+                    // High-end / Flagship mobile: HDR + ACES/Bloom, 2 cascades / 80m, 4x MSAA, 1000m far clip
                     int hz = Mathf.RoundToInt((float)Screen.currentResolution.refreshRateRatio.value);
                     Application.targetFrameRate = hz >= 115 ? 120 : (hz >= 85 ? 90 : 60);
-                    ApplyUrpAndQualitySettings(115f, 3, 4, 1.35f, 1.0f, mipLimit: 0);
-                    ApplySphericalCullDistances(1150f, 580f);
+                    ApplyUrpAndQualitySettings(80f, 2, 4, 1.25f, 1.0f, mipLimit: 0, enableHdr: true, farClipM: 1000f);
+                    ApplySphericalCullDistances(800f, 420f);
                     if (vehiclePhysics != null) vehiclePhysics.SetPhysicsSubSteps(flagshipPhysicsSubSteps);
                     break;
             }
@@ -108,45 +108,71 @@ namespace Aether.Driving
             {
                 case W17GraphicsTier.Battery60Fps:
                     Application.targetFrameRate = 60;
-                    ApplyUrpAndQualitySettings(42f, 1, 0, 0.85f, 0.80f, mipLimit: 1);
+                    ApplyUrpAndQualitySettings(45f, 1, 2, 0.80f, 0.78f, mipLimit: 1, enableHdr: false, farClipM: 700f);
+                    ApplySphericalCullDistances(360f, 180f);
                     if (vehiclePhysics != null) vehiclePhysics.SetPhysicsSubSteps(4);
                     break;
 
                 case W17GraphicsTier.BalancedHigh60Fps:
                     Application.targetFrameRate = 60;
-                    ApplyUrpAndQualitySettings(78f, 2, 2, 1.12f, 0.92f, mipLimit: 0);
+                    ApplyUrpAndQualitySettings(55f, 1, 2, 1.00f, 0.90f, mipLimit: 0, enableHdr: false, farClipM: 850f);
+                    ApplySphericalCullDistances(520f, 260f);
                     if (vehiclePhysics != null) vehiclePhysics.SetPhysicsSubSteps(5);
                     break;
 
                 case W17GraphicsTier.Xiaomi13ProUltra:
                 default:
                     Application.targetFrameRate = Application.isMobilePlatform ? 60 : 120;
-                    ApplyUrpAndQualitySettings(115f, 3, Application.isMobilePlatform ? 2 : 4, 1.40f, 1.0f, mipLimit: 0);
+                    ApplyUrpAndQualitySettings(80f, 2, 4, 1.30f, 1.0f, mipLimit: 0, enableHdr: true, farClipM: 1000f);
+                    ApplySphericalCullDistances(820f, 420f);
                     if (vehiclePhysics != null) vehiclePhysics.SetPhysicsSubSteps(Application.isMobilePlatform ? 6 : 8);
                     break;
             }
         }
 
-        private static void ApplyUrpAndQualitySettings(float shadowDist, int cascades, int msaa, float lodBias, float mobileRenderScale = 1.0f, int mipLimit = 0)
+        private static void ApplyUrpAndQualitySettings(
+            float shadowDist,
+            int cascades,
+            int msaa,
+            float lodBias,
+            float mobileRenderScale = 1.0f,
+            int mipLimit = 0,
+            bool enableHdr = false,
+            float farClipM = 850f)
         {
-            QualitySettings.shadowDistance = shadowDist;
-            QualitySettings.shadowCascades = cascades;
-            QualitySettings.antiAliasing = msaa;
+            float clampedShadow = Mathf.Clamp(shadowDist, 40f, 80f);
+            int clampedCascades = Mathf.Clamp(cascades, 1, 2);
+            int clampedMsaa = msaa >= 4 ? 4 : 2;
+
+            QualitySettings.shadowDistance = clampedShadow;
+            QualitySettings.shadowCascades = clampedCascades;
+            QualitySettings.antiAliasing = clampedMsaa;
             QualitySettings.lodBias = lodBias;
 
+            QualitySettings.globalTextureMipmapLimit = Application.isMobilePlatform ? Mathf.Max(0, mipLimit) : 0;
+            QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
+
+            Camera cam = Camera.main;
+            if (cam != null)
+            {
+                cam.nearClipPlane = 0.20f;
+                cam.farClipPlane = Mathf.Clamp(farClipM, 600f, 1000f);
+                cam.allowHDR = enableHdr;
+                cam.allowMSAA = clampedMsaa >= 2;
+            }
+
+#if !UNITY_EDITOR
             UniversalRenderPipelineAsset urp =
                 (GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset) ??
                 (QualitySettings.renderPipeline as UniversalRenderPipelineAsset);
-            QualitySettings.globalTextureMipmapLimit = Application.isMobilePlatform ? Mathf.Max(0, mipLimit) : 0;
-            QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
-#if !UNITY_EDITOR
             if (urp != null)
             {
                 // Desktop stays 1.0x crisp native; mobile scales 3D pass cleanly while keeping Canvas HUD 100% native-res
                 urp.renderScale = Application.isMobilePlatform ? Mathf.Clamp(mobileRenderScale, 0.65f, 1.0f) : 1.0f;
-                urp.shadowDistance = Application.isMobilePlatform ? shadowDist : Mathf.Max(shadowDist, 140f);
-                urp.shadowCascadeCount = Application.isMobilePlatform ? Mathf.Clamp(cascades, 1, 4) : 4;
-                urp.msaaSampleCount = Application.isMobilePlatform ? (msaa <= 0 ? 1 : msaa) : 4;
+                urp.supportsHDR = enableHdr;
+                urp.shadowDistance = clampedShadow;
+                urp.shadowCascadeCount = clampedCascades;
+                urp.msaaSampleCount = clampedMsaa;
             }
 #endif
         }

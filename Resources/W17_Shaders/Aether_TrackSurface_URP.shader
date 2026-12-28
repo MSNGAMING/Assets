@@ -208,7 +208,7 @@ Shader "Aether/TrackSurface_URP"
                 half microAO = 1.0h;
                 half groove = 0.0h;
                 float camDist = length(_WorldSpaceCameraPos - IN.positionWS);
-                half detailFade = (half)(1.0 - smoothstep(10.0, 95.0, camDist));
+                half detailFade = (half)(1.0 - smoothstep(8.0, 65.0, camDist));
 
                 if (isAsphalt > 0.5h)
                 {

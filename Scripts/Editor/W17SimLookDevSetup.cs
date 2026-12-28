@@ -115,11 +115,11 @@ namespace Aether.EditorTools
             RenderSettings.reflectionIntensity = 1.30f;
             RenderSettings.defaultReflectionMode = DefaultReflectionMode.Skybox;
 
-            // Subtle sunlit atmospheric depth perspective on distant Eifel hills
+            // Subtle sunlit atmospheric depth perspective matched to 700-1000m mobile far clip
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogColor = new Color(0.72f, 0.81f, 0.92f, 1f);
-            RenderSettings.fogDensity = 0.00024f;
+            RenderSettings.fogDensity = 0.00172f;
 
             // Calibrate primary Directional Light for optimal 3/4 raking motorsport sun (matches AetherTimeOfDayDirector.Afternoon)
             Light sun = null;
@@ -145,9 +145,10 @@ namespace Aether.EditorTools
             sun.color = new Color(1.0f, 0.95f, 0.87f, 1f);
             sun.intensity = 3.10f;
             sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.92f;
-            sun.shadowBias = 0.03f;
-            sun.shadowNormalBias = 0.28f;
+            sun.shadowStrength = 0.90f;
+            sun.shadowBias = 0.04f;
+            sun.shadowNormalBias = 0.35f;
+            sun.shadowNearPlane = 0.10f;
             sun.transform.rotation = Quaternion.Euler(32f, 135f, 0f);
             RenderSettings.sun = sun;
             EditorUtility.SetDirty(sun);
@@ -179,10 +180,10 @@ namespace Aether.EditorTools
             if (!profile.TryGet(out Bloom bloom))
                 bloom = profile.Add<Bloom>(true);
             bloom.active = true;
-            // High HDR-only threshold (2.20) keeps sunlight & grass crisp while letting rainlights, discs & sparks pop
-            bloom.threshold.Override(2.20f);
-            bloom.intensity.Override(0.16f);
-            bloom.scatter.Override(0.42f);
+            // Mobile HDR Bloom (>1.25 threshold): brake lights, sun glint, and wet/metallic highlights bloom cleanly without washing out grass/road
+            bloom.threshold.Override(1.30f);
+            bloom.intensity.Override(0.18f);
+            bloom.scatter.Override(0.45f);
             bloom.clamp.Override(4.0f);
             bloom.highQualityFiltering.Override(false); // Fast mobile dual-Kawase pyramid
 
@@ -204,6 +205,11 @@ namespace Aether.EditorTools
             vig.active = true;
             vig.intensity.Override(0.08f);
             vig.smoothness.Override(0.48f);
+
+            // Explicitly disable expensive desktop effects if present in an existing profile asset
+            if (profile.TryGet(out MotionBlur mb)) mb.active = false;
+            if (profile.TryGet(out DepthOfField dof)) dof.active = false;
+            if (profile.TryGet(out FilmGrain fg)) fg.active = false;
 
             EditorUtility.SetDirty(profile);
             AssetDatabase.SaveAssets();
@@ -398,13 +404,16 @@ namespace Aether.EditorTools
                 bool isHelmet = rName.Contains("helmet") || rName.Contains("visor");
                 bool isShadow = rName.Contains("contact_shadow");
                 bool isRainlight = rName.Contains("rainlight");
+                bool isBrake = rName.Contains("disc") || rName.Contains("rotor") || rName.Contains("caliper");
                 if (isShadow) continue;
 
                 foreach (Material m in r.sharedMaterials)
                 {
                     if (m == null || m.shader == null) continue;
                     string shName = m.shader.name;
-                    if (!shName.Contains("Universal Render Pipeline/Lit") && !shName.Contains("W17/PBR_MultiMatArray"))
+                    if (!shName.Contains("Universal Render Pipeline/Lit") &&
+                        !shName.Contains("W17/PBR_MultiMatArray") &&
+                        !shName.Contains("Aether/CarLivery_URP"))
                         continue;
 
                     string path = AssetDatabase.GetAssetPath(m);
@@ -430,10 +439,19 @@ namespace Aether.EditorTools
                     }
                     else if (isHelmet)
                     {
-                        if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.84f);
-                        if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0.16f);
-                        if (m.HasProperty("_ClearcoatMask")) m.SetFloat("_ClearcoatMask", 0.90f);
+                        if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.86f);
+                        if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0.20f);
+                        if (m.HasProperty("_ClearcoatMask")) m.SetFloat("_ClearcoatMask", 0.92f);
+                        if (m.HasProperty("_ClearcoatSmoothness")) m.SetFloat("_ClearcoatSmoothness", 0.96f);
                         if (m.HasProperty("_ClearCoatSmoothness")) m.SetFloat("_ClearCoatSmoothness", 0.96f);
+                    }
+                    else if (isBrake)
+                    {
+                        // Carbon-ceramic rotor & anodized caliper PBR response
+                        string mnBrake = m.name.ToLowerInvariant();
+                        bool isCaliper = mnBrake.Contains("caliper") || rName.Contains("caliper");
+                        if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", isCaliper ? 0.65f : 0.45f);
+                        if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", isCaliper ? 0.72f : 0.36f);
                     }
                     else if (isDriver)
                     {
@@ -443,16 +461,23 @@ namespace Aether.EditorTools
                     }
                     else if (isTyre)
                     {
-                        if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", Mathf.Clamp(m.GetFloat("_Smoothness"), 0.20f, 0.30f));
+                        if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", Mathf.Clamp(m.GetFloat("_Smoothness"), 0.18f, 0.28f));
+                        if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0.0f);
                     }
                     else if (!isRainlight)
                     {
                         // Hero F1 livery bodywork & carbon aero wings (gloss clearcoat pop + grounded satin carbon contrast)
                         string mn = m.name.ToLowerInvariant();
-                        bool isCarbon = mn.Contains("carbon") || rName.Contains("floor") || rName.Contains("diffuser") || rName.Contains("susp");
-                        if (isCarbon)
+                        bool isCarbon = mn.Contains("carbon") || rName.Contains("floor") || rName.Contains("diffuser");
+                        bool isMetalSusp = rName.Contains("susp") || mn.Contains("metal") || mn.Contains("titanium");
+                        if (isMetalSusp && !isCarbon)
                         {
-                            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.44f);
+                            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.68f);
+                            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0.82f);
+                        }
+                        else if (isCarbon)
+                        {
+                            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.42f);
                             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0.14f);
                         }
                         else
@@ -460,8 +485,9 @@ namespace Aether.EditorTools
                             if (m.HasProperty("_Smoothness") && m.GetFloat("_Smoothness") < 0.78f)
                                 m.SetFloat("_Smoothness", 0.84f);
                             if (m.HasProperty("_Metallic") && m.GetFloat("_Metallic") < 0.14f)
-                                m.SetFloat("_Metallic", 0.26f);
-                            if (m.HasProperty("_ClearcoatMask")) m.SetFloat("_ClearcoatMask", 0.88f);
+                                m.SetFloat("_Metallic", 0.28f);
+                            if (m.HasProperty("_ClearcoatMask")) m.SetFloat("_ClearcoatMask", 0.90f);
+                            if (m.HasProperty("_ClearcoatSmoothness")) m.SetFloat("_ClearcoatSmoothness", 0.95f);
                             if (m.HasProperty("_ClearCoatSmoothness")) m.SetFloat("_ClearCoatSmoothness", 0.95f);
                         }
                     }

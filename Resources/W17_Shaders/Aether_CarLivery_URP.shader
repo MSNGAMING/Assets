@@ -7,11 +7,11 @@ Shader "Aether/CarLivery_URP"
         _BumpMap ("Normal Map", 2D) = "bump" {}
         _BumpScale ("Normal Scale", Range(0, 2)) = 1.0
         _MetallicGlossMap ("Metallic (R) Smoothness (A)", 2D) = "white" {}
-        _Metallic ("Metallic", Range(0, 1)) = 0.28
-        _Smoothness ("Base Coat Smoothness", Range(0, 1)) = 0.80
+        _Metallic ("Metallic", Range(0, 1)) = 0.34
+        _Smoothness ("Base Coat Smoothness", Range(0, 1)) = 0.84
         _ClearcoatMask ("Clearcoat Weight", Range(0, 1)) = 0.90
         _ClearcoatSmoothness ("Clearcoat Gloss", Range(0.5, 0.99)) = 0.95
-        _FlakeStrength ("Metallic Flake Sparkle", Range(0, 0.35)) = 0.11
+        _FlakeStrength ("Metallic Flake Sparkle", Range(0, 0.35)) = 0.12
         _FlakeScale ("Flake Density", Float) = 210.0
         _FresnelRimBoost ("Grazing Clearcoat Fresnel", Range(0, 0.5)) = 0.18
         _DirtAmount ("Dynamic Track Grime", Range(0, 1)) = 0.0
