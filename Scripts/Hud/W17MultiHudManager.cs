@@ -359,10 +359,9 @@ namespace Aether.Hud
         private void UnloadCurrentArray()
         {
             if (root2004 != null) root2004.SetActive(false);
-            if (root2010 != null) root2010.SetActive(false);
             if (root2016 != null) root2016.SetActive(false);
+            if (rootWec2016 != null) rootWec2016.SetActive(false);
             if (root2019 != null) root2019.SetActive(false);
-            if (root2022 != null) root2022.SetActive(false);
 
             if (sharedArrayMat != null)
                 sharedArrayMat.SetTexture(PropMainTexArray, null);

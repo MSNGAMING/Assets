@@ -180,8 +180,8 @@ namespace Aether.Sim
                             continue;
                         }
 
-                        ulong remaining = rawBytes.Length > blobStart ? (ulong)(rawBytes.Length - blobStart) : 0UL;
-                        if (e.off > remaining || e.len > remaining - e.off)
+                        ulong blobRemaining = rawBytes.Length > blobStart ? (ulong)(rawBytes.Length - blobStart) : 0UL;
+                        if (e.off > blobRemaining || e.len > blobRemaining - e.off)
                             continue;
                         long absPos = blobStart + (long)e.off;
 
