@@ -127,8 +127,9 @@ namespace Aether.Driving
         private float filteredGravityAxis;
         private bool hasFilteredGravity;
         private TiltAxis resolvedAutoAxis = TiltAxis.DeviceY;
-        private ScreenOrientation lastScreenOrientation = ScreenOrientation.Unknown;
-        private ScreenOrientation pendingOrientation = ScreenOrientation.Unknown;
+        private bool hasScreenOrientation;
+        private ScreenOrientation lastScreenOrientation;
+        private ScreenOrientation pendingOrientation;
         private float orientDebounceTimer;
 
         private float keyboardSteeringState;
@@ -375,8 +376,9 @@ namespace Aether.Driving
             calibrationSamplesRemaining = 0;
             calibrationSum = 0f;
             hasCalibration = false;
-            lastScreenOrientation = ScreenOrientation.Unknown;
-            pendingOrientation = ScreenOrientation.Unknown;
+            hasScreenOrientation = false;
+            lastScreenOrientation = default;
+            pendingOrientation = default;
             orientDebounceTimer = 0f;
             calibSettleTimer = 0f;
             pendingShiftDelta = 0;
@@ -828,8 +830,9 @@ namespace Aether.Driving
                 return 0f;
 
             ScreenOrientation orient = Screen.orientation;
-            if (lastScreenOrientation == ScreenOrientation.Unknown)
+            if (!hasScreenOrientation)
             {
+                hasScreenOrientation = true;
                 lastScreenOrientation = orient;
                 pendingOrientation = orient;
                 orientDebounceTimer = 0f;

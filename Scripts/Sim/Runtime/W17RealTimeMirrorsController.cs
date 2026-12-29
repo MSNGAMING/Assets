@@ -52,6 +52,8 @@ namespace Aether.Driving
         private Mesh rightClonedMesh;
         private GameObject leftGlassQuad;
         private GameObject rightGlassQuad;
+        private Renderer leftGlassQuadRenderer;
+        private Renderer rightGlassQuadRenderer;
 
         private int frameCounter;
         private int updateIntervalFrames = 2; // Alternating frames: Left even, Right odd -> 1 lightweight pass/frame
@@ -244,8 +246,8 @@ namespace Aether.Driving
             // Native Unity 6 URP RenderGraph staggering: enable at most ONE visible mirror camera per frame
             int cycle = Mathf.Max(2, updateIntervalFrames);
             int mod = frameCounter % cycle;
-            bool leftVis = (leftGlassQuad != null && leftGlassQuad.isVisible) || (leftMirrorRenderer != null && leftMirrorRenderer.isVisible);
-            bool rightVis = (rightGlassQuad != null && rightGlassQuad.isVisible) || (rightMirrorRenderer != null && rightMirrorRenderer.isVisible);
+            bool leftVis = (leftGlassQuadRenderer != null && leftGlassQuadRenderer.isVisible) || (leftMirrorRenderer != null && leftMirrorRenderer.isVisible);
+            bool rightVis = (rightGlassQuadRenderer != null && rightGlassQuadRenderer.isVisible) || (rightMirrorRenderer != null && rightMirrorRenderer.isVisible);
             if (leftCam != null)
                 leftCam.enabled = leftVis && (mod == 0);
             if (rightCam != null)
@@ -276,6 +278,7 @@ namespace Aether.Driving
                 leftCam = CreateMirrorCamera("MirrorCam_Left", leftMirrorRenderer, isLeft: true, isCombinedMesh, outwardYawDeg, cullingMask, leftRt);
                 if (!isCombinedMesh) leftOriginalMaterials = leftMirrorRenderer.sharedMaterials;
                 leftMat = BindMirrorSurface(leftMirrorRenderer, leftRt, "W17_MirrorMat_Left", isLeft: true, forceQuadMount: isCombinedMesh, out leftGlassQuad, out leftMeshFilter, out leftOriginalMesh, out leftClonedMesh);
+                leftGlassQuadRenderer = leftGlassQuad != null ? leftGlassQuad.GetComponent<Renderer>() : null;
             }
 
             if (rightMirrorRenderer != null)
@@ -284,6 +287,7 @@ namespace Aether.Driving
                 rightCam = CreateMirrorCamera("MirrorCam_Right", rightMirrorRenderer, isLeft: false, isCombinedMesh, -outwardYawDeg, cullingMask, rightRt);
                 if (!isCombinedMesh) rightOriginalMaterials = rightMirrorRenderer.sharedMaterials;
                 rightMat = BindMirrorSurface(rightMirrorRenderer, rightRt, "W17_MirrorMat_Right", isLeft: false, forceQuadMount: isCombinedMesh, out rightGlassQuad, out rightMeshFilter, out rightOriginalMesh, out rightClonedMesh);
+                rightGlassQuadRenderer = rightGlassQuad != null ? rightGlassQuad.GetComponent<Renderer>() : null;
             }
 
             frameCounter = 0;
@@ -326,6 +330,8 @@ namespace Aether.Driving
             if (rightCam != null) { rightCam.targetTexture = null; Destroy(rightCam.gameObject); rightCam = null; }
             if (leftGlassQuad != null) { Destroy(leftGlassQuad); leftGlassQuad = null; }
             if (rightGlassQuad != null) { Destroy(rightGlassQuad); rightGlassQuad = null; }
+            leftGlassQuadRenderer = null;
+            rightGlassQuadRenderer = null;
             if (leftRt != null) { leftRt.Release(); Destroy(leftRt); leftRt = null; }
             if (rightRt != null) { rightRt.Release(); Destroy(rightRt); rightRt = null; }
             if (leftMat != null) { Destroy(leftMat); leftMat = null; }
