@@ -151,6 +151,15 @@ namespace Aether.Driving
         private int pendingShiftDelta;
         private float pendingBrakeBiasDelta;
 
+        // Cached visuals for the 6 top-left cockpit touch buttons (zero-GC live feedback)
+        private Image aeroBtnImg, overrideBtnImg, tcBtnImg, ersBtnImg, pitBtnImg, calBtnImg;
+        private Text tcBtnTxt, ersBtnTxt, pitBtnTxt, aeroBtnTxt;
+        private Color aeroBaseCol, overrideBaseCol, tcBaseCol, ersBaseCol, pitBaseCol, calBaseCol;
+        private float tcFlashTimer, ersFlashTimer, calFlashTimer;
+        private bool warnedNoTiltOnCalClick;
+        private int lastVisualBtnHash = int.MinValue;
+        private bool hasWarnedMissingBtn;
+
         public float Throttle { get; private set; }
         public float Brake { get; private set; }
         public float Steering { get; private set; }
@@ -221,25 +230,29 @@ namespace Aether.Driving
             calibrateTiltButtonArea = calibrate;
             EnsurePedalRaycastable(throttlePedalButton, throttleArea);
             EnsurePedalRaycastable(brakePedalButton, brakeArea);
+            CacheCockpitButtonVisuals();
+            CacheUiCameras();
+        }
+
+        public void AutoResolveAllTouchControls()
+        {
+            AutoResolveScenePedalSprites();
+            EnsurePedalRaycastable(throttlePedalButton, throttleArea);
+            EnsurePedalRaycastable(brakePedalButton, brakeArea);
+            CacheCockpitButtonVisuals();
             CacheUiCameras();
         }
 
         private void Awake()
         {
             EnsureRuntimeEventSystem();
-            AutoResolveScenePedalSprites();
-            EnsurePedalRaycastable(throttlePedalButton, throttleArea);
-            EnsurePedalRaycastable(brakePedalButton, brakeArea);
-            CacheUiCameras();
+            AutoResolveAllTouchControls();
         }
 
         private void OnEnable()
         {
             EnsureRuntimeEventSystem();
-            AutoResolveScenePedalSprites();
-            EnsurePedalRaycastable(throttlePedalButton, throttleArea);
-            EnsurePedalRaycastable(brakePedalButton, brakeArea);
-            CacheUiCameras();
+            AutoResolveAllTouchControls();
             RefreshMotionSensors();
         }
 
@@ -324,6 +337,67 @@ namespace Aether.Driving
 
             if (brakePedalButton != null && brakeArea == null)
                 brakeArea = brakePedalButton.GetComponent<RectTransform>();
+
+            // Auto-resolve all 6 top-left cockpit buttons so dynamic car spawns or lost Inspector refs never break them
+            if (activeAeroButtonArea == null)
+                activeAeroButtonArea = FindRectByNames("Btn_ActiveAero", "ActiveAeroButton", "X_AERO", "AeroButton");
+            if (manualOverrideButtonArea == null)
+                manualOverrideButtonArea = FindRectByNames("Btn_ManualOverride", "ManualOverrideButton", "OvertakeButton", "Btn_Overtake");
+            if (tractionControlButtonArea == null)
+                tractionControlButtonArea = FindRectByNames("Btn_TC", "TCButton", "TractionControlButton");
+            if (ersModeButtonArea == null)
+                ersModeButtonArea = FindRectByNames("Btn_ERS", "ERSButton", "ErsButton");
+            if (pitLimiterButtonArea == null)
+                pitLimiterButtonArea = FindRectByNames("Btn_Pit", "PitButton", "PitLimiterButton");
+            if (calibrateTiltButtonArea == null)
+                calibrateTiltButtonArea = FindRectByNames("Btn_CalibrateTilt", "CalibrateTiltButton", "CalTiltButton");
+
+            if (!hasWarnedMissingBtn &&
+                activeAeroButtonArea == null && manualOverrideButtonArea == null &&
+                tractionControlButtonArea == null && ersModeButtonArea == null &&
+                pitLimiterButtonArea == null && calibrateTiltButtonArea == null)
+            {
+                hasWarnedMissingBtn = true;
+            }
+        }
+
+        private void CacheCockpitButtonVisuals()
+        {
+            BindCockpitButtonVisual(activeAeroButtonArea, ref aeroBtnImg, ref aeroBtnTxt, ref aeroBaseCol);
+            Text unusedOvrTxt = null;
+            BindCockpitButtonVisual(manualOverrideButtonArea, ref overrideBtnImg, ref unusedOvrTxt, ref overrideBaseCol);
+            BindCockpitButtonVisual(tractionControlButtonArea, ref tcBtnImg, ref tcBtnTxt, ref tcBaseCol);
+            BindCockpitButtonVisual(ersModeButtonArea, ref ersBtnImg, ref ersBtnTxt, ref ersBaseCol);
+            BindCockpitButtonVisual(pitLimiterButtonArea, ref pitBtnImg, ref pitBtnTxt, ref pitBaseCol);
+            Text unusedCalTxt = null;
+            BindCockpitButtonVisual(calibrateTiltButtonArea, ref calBtnImg, ref unusedCalTxt, ref calBaseCol);
+            lastVisualBtnHash = int.MinValue;
+        }
+
+        private static void BindCockpitButtonVisual(RectTransform rt, ref Image img, ref Text txt, ref Color baseCol)
+        {
+            if (rt == null)
+            {
+                img = null;
+                txt = null;
+                return;
+            }
+            EnsurePedalRaycastable(null, rt);
+            Image foundImg = rt.GetComponent<Image>();
+            if (foundImg != null && foundImg != img)
+            {
+                img = foundImg;
+                baseCol = foundImg.color;
+                img.raycastTarget = true;
+            }
+            txt = rt.GetComponentInChildren<Text>(true);
+            if (txt != null) txt.raycastTarget = false;
+        }
+
+        private static RectTransform FindRectByNames(params string[] names)
+        {
+            GameObject go = FindObjectByNames(names);
+            return go != null ? go.GetComponent<RectTransform>() : null;
         }
 
         private static GameObject FindObjectByNames(params string[] names)
@@ -425,6 +499,56 @@ namespace Aether.Driving
         }
 
         public void SetPedalHaptics(bool enabled) => hapticsOnPedalPress = enabled;
+
+        public void SetCockpitButtonVisualState(bool aeroActive, bool overtakeActive, bool pitActive, string tcLabel, string ersLabel)
+        {
+            float dt = Time.unscaledDeltaTime;
+            if (tcFlashTimer > 0f) tcFlashTimer = Mathf.Max(0f, tcFlashTimer - dt);
+            if (ersFlashTimer > 0f) ersFlashTimer = Mathf.Max(0f, ersFlashTimer - dt);
+            if (calFlashTimer > 0f) calFlashTimer = Mathf.Max(0f, calFlashTimer - dt);
+
+            bool tcFlashing = tcFlashTimer > 0f;
+            bool ersFlashing = ersFlashTimer > 0f;
+            bool calFlashing = calFlashTimer > 0f;
+
+            int hash = (aeroActive ? 1 : 0) |
+                       (overtakeActive ? 2 : 0) |
+                       (pitActive ? 4 : 0) |
+                       (tcFlashing ? 8 : 0) |
+                       (ersFlashing ? 16 : 0) |
+                       (calFlashing ? 32 : 0) |
+                       ((tcLabel != null ? tcLabel.GetHashCode() : 0) << 6) ^
+                       ((ersLabel != null ? ersLabel.GetHashCode() : 0) << 12);
+
+            if (hash == lastVisualBtnHash) return;
+            lastVisualBtnHash = hash;
+
+            if (aeroBtnImg != null)
+                aeroBtnImg.color = aeroActive ? new Color(0.05f, 0.92f, 0.45f, 0.88f) : aeroBaseCol;
+            if (aeroBtnTxt != null)
+                aeroBtnTxt.text = aeroActive ? "X-AERO ON" : "X-AERO";
+
+            if (overrideBtnImg != null)
+                overrideBtnImg.color = overtakeActive ? new Color(0.85f, 0.25f, 1.0f, 0.90f) : overrideBaseCol;
+
+            if (tcBtnImg != null)
+                tcBtnImg.color = tcFlashing ? new Color(1f, 0.85f, 0.18f, 0.90f) : tcBaseCol;
+            if (tcBtnTxt != null && !string.IsNullOrEmpty(tcLabel))
+                tcBtnTxt.text = $"TC:{tcLabel}";
+
+            if (ersBtnImg != null)
+                ersBtnImg.color = ersFlashing ? new Color(0.20f, 0.72f, 1.0f, 0.90f) : ersBaseCol;
+            if (ersBtnTxt != null && !string.IsNullOrEmpty(ersLabel))
+                ersBtnTxt.text = $"ERS:{ersLabel}";
+
+            if (pitBtnImg != null)
+                pitBtnImg.color = pitActive ? new Color(0.95f, 0.65f, 0.12f, 0.92f) : pitBaseCol;
+            if (pitBtnTxt != null)
+                pitBtnTxt.text = pitActive ? "PIT ON" : "PIT";
+
+            if (calBtnImg != null)
+                calBtnImg.color = calFlashing ? new Color(0.35f, 0.90f, 0.65f, 0.88f) : calBaseCol;
+        }
         public void ToggleActiveAero() => activeAeroToggleState = !activeAeroToggleState;
         public void ForceCloseActiveAero() => activeAeroToggleState = false;
         public void SetManualOverrideHold(bool active) => manualOverrideExternalHold = active;
@@ -606,27 +730,44 @@ namespace Aether.Driving
             float targetThrottle = hasTouchThrottle ? touchThrottle : 0f;
             float targetBrake = hasTouchBrake ? touchBrake : 0f;
 
-            bool aeroButtonPressed = TrySamplePedalArea(activeAeroButtonArea, aeroCamera, true, out _);
+            bool aeroButtonPressed = TrySamplePedalArea(activeAeroButtonArea, aeroCamera, true, out _, allowMouseAlongsideTouch: true);
             if (aeroButtonPressed && !wasAeroButtonPressed) activeAeroToggleState = !activeAeroToggleState;
             wasAeroButtonPressed = aeroButtonPressed;
 
-            bool tcButtonPressed = TrySamplePedalArea(tractionControlButtonArea, tractionControlCamera, true, out _);
-            if (tcButtonPressed && !wasTcButtonPressed) pendingTractionControlCycle = true;
+            bool tcButtonPressed = TrySamplePedalArea(tractionControlButtonArea, tractionControlCamera, true, out _, allowMouseAlongsideTouch: true);
+            if (tcButtonPressed && !wasTcButtonPressed)
+            {
+                pendingTractionControlCycle = true;
+                tcFlashTimer = 0.20f;
+            }
             wasTcButtonPressed = tcButtonPressed;
 
-            bool ersButtonPressed = TrySamplePedalArea(ersModeButtonArea, ersModeCamera, true, out _);
-            if (ersButtonPressed && !wasErsButtonPressed) pendingErsModeCycle = true;
+            bool ersButtonPressed = TrySamplePedalArea(ersModeButtonArea, ersModeCamera, true, out _, allowMouseAlongsideTouch: true);
+            if (ersButtonPressed && !wasErsButtonPressed)
+            {
+                pendingErsModeCycle = true;
+                ersFlashTimer = 0.20f;
+            }
             wasErsButtonPressed = ersButtonPressed;
 
-            bool pitButtonPressed = TrySamplePedalArea(pitLimiterButtonArea, pitLimiterCamera, true, out _);
+            bool pitButtonPressed = TrySamplePedalArea(pitLimiterButtonArea, pitLimiterCamera, true, out _, allowMouseAlongsideTouch: true);
             if (pitButtonPressed && !wasPitLimiterButtonPressed) pendingPitLimiterToggle = true;
             wasPitLimiterButtonPressed = pitButtonPressed;
 
-            bool calButtonPressed = TrySamplePedalArea(calibrateTiltButtonArea, calibrateCamera, true, out _);
-            if (calButtonPressed && !wasCalibrateButtonPressed) CalibrateSteering();
+            bool calButtonPressed = TrySamplePedalArea(calibrateTiltButtonArea, calibrateCamera, true, out _, allowMouseAlongsideTouch: true);
+            if (calButtonPressed && !wasCalibrateButtonPressed)
+            {
+                calFlashTimer = 0.25f;
+                if (!HasTiltSensorActive && !warnedNoTiltOnCalClick)
+                {
+                    warnedNoTiltOnCalClick = true;
+                    Debug.Log("[MobileDriveInput] CAL TILT pressed, but no mobile tilt/gravity sensor is active on this device.");
+                }
+                CalibrateSteering();
+            }
             wasCalibrateButtonPressed = calButtonPressed;
 
-            bool touchOverride = TrySamplePedalArea(manualOverrideButtonArea, overrideCamera, false, out _);
+            bool touchOverride = TrySamplePedalArea(manualOverrideButtonArea, overrideCamera, false, out _, allowMouseAlongsideTouch: true);
             bool overrideActive = manualOverrideExternalHold || touchOverride;
 
 #if ENABLE_INPUT_SYSTEM
@@ -953,10 +1094,10 @@ namespace Aether.Driving
             return Mathf.Sign(clamped) * curved;
         }
 
-        private bool TrySamplePedalArea(RectTransform area, Camera eventCamera, bool requireNewTouch, out float value) =>
-            TrySamplePedalArea(area, eventCamera, requireNewTouch, out value, out _);
+        private bool TrySamplePedalArea(RectTransform area, Camera eventCamera, bool requireNewTouch, out float value, bool allowMouseAlongsideTouch = false) =>
+            TrySamplePedalArea(area, eventCamera, requireNewTouch, out value, out _, allowMouseAlongsideTouch);
 
-        private bool TrySamplePedalArea(RectTransform area, Camera eventCamera, bool requireNewTouch, out float value, out Vector2 hitScreenPoint)
+        private bool TrySamplePedalArea(RectTransform area, Camera eventCamera, bool requireNewTouch, out float value, out Vector2 hitScreenPoint, bool allowMouseAlongsideTouch = false)
         {
             value = 0f;
             hitScreenPoint = Vector2.zero;
@@ -988,7 +1129,7 @@ namespace Aether.Driving
                 }
             }
 
-            if (!hasActiveTouch)
+            if (!hasActiveTouch || allowMouseAlongsideTouch)
             {
                 Mouse mouse = Mouse.current;
                 if (mouse != null)
@@ -1028,7 +1169,7 @@ namespace Aether.Driving
                         return true;
                     }
                 }
-                if (!hasActiveTouch)
+                if (!hasActiveTouch || allowMouseAlongsideTouch)
                 {
                     bool pressed = requireNewTouch ? Input.GetMouseButtonDown(0) : Input.GetMouseButton(0);
                     if (pressed && RectTransformUtility.RectangleContainsScreenPoint(area, Input.mousePosition, eventCamera))

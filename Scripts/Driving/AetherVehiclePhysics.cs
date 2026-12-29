@@ -1199,6 +1199,26 @@ namespace Aether.Driving
                     }
                 }
             }
+
+            if (driveInput != null)
+            {
+                string tcShort = tractionControlMode == TractionControlMode.Off ? "OFF"
+                    : (tractionControlMode == TractionControlMode.Full ? "HIGH" : "MED");
+                string ersShort = ersDeployMode switch
+                {
+                    ErsDeployMode.Harvest => "HARV",
+                    ErsDeployMode.Attack => "ATK",
+                    ErsDeployMode.Overtake => "OVR",
+                    ErsDeployMode.Quali => "QUALI",
+                    _ => "BAL"
+                };
+                driveInput.SetCockpitButtonVisualState(
+                    kernel.State.ActiveAeroBlend > 0.1f || driveInput.ActiveAeroRequested,
+                    driveInput.ManualOverrideRequested || kernel.State.ManualOverrideActive,
+                    pitLimiterActive,
+                    tcShort,
+                    ersShort);
+            }
         }
 
         private void OnCollisionEnter(Collision collision) => ForwardBarrierCollision(collision, isEnter: true);
