@@ -811,7 +811,12 @@ namespace Aether.EditorTools
             if (existing != null)
             {
                 RectTransform existingRt = existing as RectTransform;
-                if (existingRt != null) return existingRt;
+                if (existingRt != null)
+                {
+                    Image existingImg = existingRt.GetComponent<Image>();
+                    if (existingImg != null) existingImg.raycastTarget = true;
+                    return existingRt;
+                }
             }
             return CreateTouchButton(parent, name, label, anchorMin, anchorMax, pivot, anchoredPos, size, bgColor);
         }
