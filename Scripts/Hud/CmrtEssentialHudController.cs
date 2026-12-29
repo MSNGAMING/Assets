@@ -1362,7 +1362,7 @@ namespace Aether.Hud
 
         private void UpdateDeltaBar()
         {
-            if (lapTimer == null || !lapTimer.HasBestLap || !lapTimer.RaceStarted)
+            if (lapTimer == null || !lapTimer.RaceStarted || !lapTimer.HasDeltaReference)
             {
                 if (lastDeltaValid || lastDeltaMs == int.MinValue)
                 {
@@ -1371,7 +1371,7 @@ namespace Aether.Hud
                     lastDeltaKph = int.MinValue;
                     lastDeltaBarQuant = -1;
                     lastDeltaFasterState = -1;
-                    deltaValueText.text = "--.---";
+                    deltaValueText.text = (lapTimer != null && lapTimer.RaceStarted) ? "SET REF" : "--.---";
                     deltaValueText.color = CmrtHudTheme.TextGray;
                     if (deltaSpeedText != null) deltaSpeedText.text = string.Empty;
                     if (deltaFillRect != null) deltaFillRect.localScale = new Vector3(0f, 1f, 1f);
@@ -1416,10 +1416,14 @@ namespace Aether.Hud
             }
 
             int spdDeltaInt = Mathf.RoundToInt(lapTimer.LiveSpeedDeltaKph);
-            if (deltaSpeedText != null && spdDeltaInt != lastDeltaKph)
+            bool usingFallback = !lapTimer.HasBestLap && lapTimer.UsingSessionFallbackRef;
+            int spdKey = spdDeltaInt * 2 + (usingFallback ? 1 : 0);
+            if (deltaSpeedText != null && spdKey != lastDeltaKph)
             {
-                lastDeltaKph = spdDeltaInt;
-                deltaSpeedText.text = string.Format(CultureInfo.InvariantCulture, "{0:+0;-0;0} KMH", spdDeltaInt);
+                lastDeltaKph = spdKey;
+                deltaSpeedText.text = usingFallback
+                    ? string.Format(CultureInfo.InvariantCulture, "REF {0:+0;-0;0}", spdDeltaInt)
+                    : string.Format(CultureInfo.InvariantCulture, "{0:+0;-0;0} KMH", spdDeltaInt);
             }
         }
 
@@ -1467,10 +1471,13 @@ namespace Aether.Hud
         {
             if (lapTimer == null) return;
 
-            if (lapTimer.CurrentLap != lastLapNum && lapHeaderText != null)
+            bool invalidLap = lapTimer.RaceStarted && !lapTimer.IsCurrentLapValid;
+            int lapKey = lapTimer.CurrentLap * 2 + (invalidLap ? 1 : 0);
+            if (lapKey != lastLapNum && lapHeaderText != null)
             {
-                lastLapNum = lapTimer.CurrentLap;
-                lapHeaderText.text = $"LAP {lastLapNum}";
+                lastLapNum = lapKey;
+                lapHeaderText.text = invalidLap ? $"LAP {lapTimer.CurrentLap} INV" : $"LAP {lapTimer.CurrentLap}";
+                lapHeaderText.color = invalidLap ? CmrtHudTheme.DeltaRed : CmrtHudTheme.LightGreen;
             }
 
             int curMs = Mathf.RoundToInt(lapTimer.CurrentLapTime * 1000f);
@@ -1480,18 +1487,34 @@ namespace Aether.Hud
                 currentLapText.text = LapTimer.FormatTime(lapTimer.CurrentLapTime);
             }
 
-            int prevMs = Mathf.RoundToInt(lapTimer.LastLapTime * 1000f);
-            if (prevMs != lastPrevMs && lapTimer.HasLastLap && lastLapText != null)
+            if (lapTimer.HasLastLap)
             {
-                lastPrevMs = prevMs;
-                lastLapText.text = LapTimer.FormatTime(lapTimer.LastLapTime);
+                int prevMs = Mathf.RoundToInt(lapTimer.LastLapTime * 1000f);
+                if (prevMs != lastPrevMs && lastLapText != null)
+                {
+                    lastPrevMs = prevMs;
+                    lastLapText.text = LapTimer.FormatTime(lapTimer.LastLapTime);
+                }
+            }
+            else if (lastPrevMs != -1 && lastLapText != null)
+            {
+                lastPrevMs = -1;
+                lastLapText.text = "--:--.---";
             }
 
-            int bestMs = Mathf.RoundToInt(lapTimer.BestLapTime * 1000f);
-            if (bestMs != lastBestMs && lapTimer.HasBestLap && bestLapText != null)
+            if (lapTimer.HasBestLap)
             {
-                lastBestMs = bestMs;
-                bestLapText.text = LapTimer.FormatTime(lapTimer.BestLapTime);
+                int bestMs = Mathf.RoundToInt(lapTimer.BestLapTime * 1000f);
+                if (bestMs != lastBestMs && bestLapText != null)
+                {
+                    lastBestMs = bestMs;
+                    bestLapText.text = LapTimer.FormatTime(lapTimer.BestLapTime);
+                }
+            }
+            else if (lastBestMs != -1 && bestLapText != null)
+            {
+                lastBestMs = -1;
+                bestLapText.text = "--:--.---";
             }
 
             for (int s = 0; s < 3; s++)
@@ -1525,7 +1548,18 @@ namespace Aether.Hud
                         lastSectorBarState[s] = barKey;
                         sectorBarImages[s].color = isActiveSec ? CmrtHudTheme.LightGreen : CmrtHudTheme.Gray;
                     }
-                    if (lastSectorMs[s] != -1 && sectorTimeTexts[s] != null)
+                    if (isActiveSec && sectorTimeTexts[s] != null)
+                    {
+                        float liveSec = lapTimer.CurrentSectorElapsedTime;
+                        int liveTenths = Mathf.RoundToInt(liveSec * 10f);
+                        if (liveTenths != lastSectorMs[s])
+                        {
+                            lastSectorMs[s] = liveTenths;
+                            sectorTimeTexts[s].text = string.Format(CultureInfo.InvariantCulture, "S{0} {1:0.0}", s + 1, liveSec);
+                            sectorTimeTexts[s].color = CmrtHudTheme.White;
+                        }
+                    }
+                    else if (lastSectorMs[s] != -1 && sectorTimeTexts[s] != null)
                     {
                         lastSectorMs[s] = -1;
                         sectorTimeTexts[s].text = $"S{s + 1} --.-";

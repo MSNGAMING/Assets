@@ -43,7 +43,7 @@ namespace Aether.Driving
             if (vehiclePhysics == null)
                 vehiclePhysics = GetComponent<AetherVehiclePhysics>(); if (vehiclePhysics == null) vehiclePhysics = FindAnyObjectByType<AetherVehiclePhysics>();
             if (lapTimer == null)
-                lapTimer = FindAnyObjectByType<LapTimer>();
+                lapTimer = LapTimer.SelectBestLapTimer();
             lapTimerSearchDone = lapTimer != null;
         }
 
@@ -51,7 +51,7 @@ namespace Aether.Driving
         {
             if (lapTimer == null && !lapTimerSearchDone)
             {
-                lapTimer = FindAnyObjectByType<LapTimer>();
+                lapTimer = LapTimer.SelectBestLapTimer();
                 lapTimerSearchDone = true;
             }
             BuildBannerUi();
