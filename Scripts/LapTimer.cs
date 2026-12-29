@@ -40,9 +40,12 @@ public class LapTimer : MonoBehaviour
     public float BestLapTime => bestLapTime < float.MaxValue ? bestLapTime : 0f;
     public bool HasLastLap => lastLapTime > 0f;
     public bool HasBestLap => bestLapTime < float.MaxValue;
+    public bool HasDeltaReference => hasBestLapReferenceBins;
+    public bool UsingSessionFallbackRef => usingSessionFallbackRef;
     public bool RaceStarted => raceStarted;
     public bool ShowingLastLap => HasLastLap && (Time.unscaledTime - lastLapCompletedUnscaledTime) < 4.0f;
     public int CurrentSector => currentSector;
+    public float CurrentSectorElapsedTime => raceStarted ? Mathf.Max(0f, currentLapTime - sectorStartLapTime) : 0f;
     public float LiveDeltaSeconds => liveDeltaSeconds;
     public float LiveSpeedDeltaKph => liveSpeedDeltaKph;
     public float LapProgressNormalized => lapProgressNormalized;
@@ -91,6 +94,11 @@ public class LapTimer : MonoBehaviour
     private readonly float[] bestLapBinTimes = new float[DeltaBins];
     private readonly float[] bestLapBinSpeeds = new float[DeltaBins];
     private bool hasBestLapReferenceBins;
+    private bool usingSessionFallbackRef;
+    private float fastestSessionRefLapTime = float.MaxValue;
+    private int lastRecordedBin = -1;
+    private bool startedFromStartLine;
+    private bool sectorFallbackWarned;
     private float lapDistanceAccumulatedM;
     private float lapProgressNormalized;
     private float liveDeltaSeconds;
@@ -243,12 +251,31 @@ public class LapTimer : MonoBehaviour
         lapProgressNormalized = norm;
 
         int bin = Mathf.Clamp(Mathf.FloorToInt(norm * (DeltaBins - 1)), 0, DeltaBins - 1);
-        if (currentLapBinTimes[bin] <= 0f)
+        if (lastRecordedBin >= 0 && bin > lastRecordedBin)
+        {
+            float prevT = currentLapBinTimes[lastRecordedBin];
+            float prevV = currentLapBinSpeeds[lastRecordedBin];
+            int span = bin - lastRecordedBin;
+            for (int b = lastRecordedBin + 1; b <= bin; b++)
+            {
+                if (currentLapBinTimes[b] <= 0f)
+                {
+                    float frac = (float)(b - lastRecordedBin) / span;
+                    currentLapBinTimes[b] = Mathf.Lerp(prevT, currentLapTime, frac);
+                    currentLapBinSpeeds[b] = Mathf.Lerp(prevV, speedKph, frac);
+                }
+            }
+            lastRecordedBin = bin;
+        }
+        else if (currentLapBinTimes[bin] <= 0f)
         {
             currentLapBinTimes[bin] = currentLapTime;
             currentLapBinSpeeds[bin] = speedKph;
+            lastRecordedBin = bin;
         }
 
+        // Pure distance sectors when no external triggers exist, plus hybrid safety fallback
+        // if an external Sector1/Sector2 trigger is mispositioned or skipped during a lap.
         if (!hasExternalSectorTriggers)
         {
             int estimatedSector = Mathf.Clamp(Mathf.FloorToInt(norm * 3f), 0, 2);
@@ -256,6 +283,27 @@ public class LapTimer : MonoBehaviour
             {
                 RecordSectorSplit(currentSector);
                 currentSector = estimatedSector;
+            }
+        }
+        else if (startedFromStartLine || lapDistanceAccumulatedM >= 500f)
+        {
+            if (currentSector == 0 && norm >= 0.48f)
+            {
+                if (!sectorFallbackWarned)
+                {
+                    sectorFallbackWarned = true;
+                    Debug.LogWarning("[LapTimer] External Sector1_Trigger did not fire before 48% lap distance — using distance fallback so CMRT sector timers keep running.");
+                }
+                RecordSectorSplit(0);
+            }
+            else if (currentSector == 1 && norm >= 0.80f)
+            {
+                if (!sectorFallbackWarned)
+                {
+                    sectorFallbackWarned = true;
+                    Debug.LogWarning("[LapTimer] External Sector2_Trigger did not fire before 80% lap distance — using distance fallback so CMRT sector timers keep running.");
+                }
+                RecordSectorSplit(1);
             }
         }
 
@@ -276,6 +324,9 @@ public class LapTimer : MonoBehaviour
     public void RecordSectorSplit(int sectorIndex)
     {
         if (!raceStarted || sectorIndex < 0 || sectorIndex >= 3) return;
+        // Prevent duplicate firing when both OnTriggerEnter and swept plane crossing / fallback hit the same sector
+        if (currentSectorTimes[sectorIndex] > 0.01f) return;
+
         float split = Mathf.Max(0.01f, currentLapTime - sectorStartLapTime);
         sectorStartLapTime = currentLapTime;
         currentSectorTimes[sectorIndex] = split;
@@ -383,7 +434,7 @@ public class LapTimer : MonoBehaviour
         if (!raceStarted)
         {
             lastCrossingUnscaledTime = now;
-            StartNewLap(1);
+            StartNewLap(1, fromStartLine: true);
             return;
         }
 
@@ -402,7 +453,8 @@ public class LapTimer : MonoBehaviour
         lastLapCompletedUnscaledTime = now;
         for (int i = 0; i < 3; i++) lastSectorTimes[i] = currentSectorTimes[i];
 
-        if (lapDistanceAccumulatedM > 300f)
+        // Only calibrate track length from a full lap started at the Start/Finish line (not a short partial out-lap)
+        if (startedFromStartLine && lapDistanceAccumulatedM > 300f)
         {
             estimatedLapLengthM = lapDistanceAccumulatedM;
         }
@@ -411,6 +463,7 @@ public class LapTimer : MonoBehaviour
         if (isNewBest)
         {
             bestLapTime = lastLapTime;
+            usingSessionFallbackRef = false;
             CopyCurrentBinsToBest();
             string scName = SceneManager.GetActiveScene().name;
             if (!string.IsNullOrEmpty(scName))
@@ -423,10 +476,18 @@ public class LapTimer : MonoBehaviour
                 }
             }
         }
+        else if (!HasBestLap && lapDistanceAccumulatedM > 300f && lastLapTime < fastestSessionRefLapTime)
+        {
+            // Keep official BEST/PB strictly valid-only (FIA rule), while still seeding the Delta Bar
+            // with the fastest completed session lap so testing remains comparable after a track-limits trip.
+            fastestSessionRefLapTime = lastLapTime;
+            usingSessionFallbackRef = true;
+            CopyCurrentBinsToBest();
+        }
 
         if (trackedPhysics != null) trackedPhysics.NotifyNewLapStarted();
         OnLapCompleted?.Invoke(currentLap, lastLapTime, isNewBest);
-        StartNewLap(currentLap + 1);
+        StartNewLap(currentLap + 1, fromStartLine: true);
     }
 
     public void ResetSession()
@@ -443,6 +504,11 @@ public class LapTimer : MonoBehaviour
         sectorStartLapTime = 0f;
         currentSector = 0;
         hasBestLapReferenceBins = false;
+        usingSessionFallbackRef = false;
+        fastestSessionRefLapTime = float.MaxValue;
+        lastRecordedBin = -1;
+        startedFromStartLine = false;
+        sectorFallbackWarned = false;
         hasLastPlayerPos = false;
         hasSpawnStartPlane = false;
         lapDistanceAccumulatedM = 0f;
@@ -462,7 +528,7 @@ public class LapTimer : MonoBehaviour
         }
     }
 
-    private void StartNewLap(int lapNumber)
+    private void StartNewLap(int lapNumber, bool fromStartLine = false)
     {
         if (!raceStarted && trackedPlayer != null && !hasSpawnStartPlane)
         {
@@ -474,10 +540,12 @@ public class LapTimer : MonoBehaviour
         currentLapValid = true;
         lastInvalidationReason = "";
         raceStarted = true;
+        startedFromStartLine = fromStartLine;
         currentLap = lapNumber;
         currentLapTime = 0f;
         sectorStartLapTime = 0f;
         currentSector = 0;
+        lastRecordedBin = -1;
         lapDistanceAccumulatedM = 0f;
         lapProgressNormalized = 0f;
         Array.Clear(currentSectorTimes, 0, currentSectorTimes.Length);

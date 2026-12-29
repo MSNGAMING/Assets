@@ -592,7 +592,8 @@ namespace Aether.Driving
 
             // Re-bind all preserved UI/HUD, FX, Mirrors, Audio, Culling & Camera controllers to the newly spawned car
             MobileDriveInput input = newPhys.GetComponent<MobileDriveInput>() ?? FindAnyObjectByType<MobileDriveInput>();
-            LapTimer lapTimer = FindAnyObjectByType<LapTimer>();
+            LapTimer lapTimer = LapTimer.SelectBestLapTimer();
+            if (lapTimer != null) lapTimer.SetTrackedPlayer(newPhys.transform);
             CmrtEssentialHudController cmrtHud = FindAnyObjectByType<CmrtEssentialHudController>();
             if (cmrtHud != null) cmrtHud.AssignReferences(newPhys, input, lapTimer);
             W17CmrtTrackMapWidget trackMap = FindAnyObjectByType<W17CmrtTrackMapWidget>();
