@@ -1860,17 +1860,39 @@ namespace Aether.Driving
         }
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
+        private static bool IsExpectedHiddenCarRenderer(Transform leaf, Transform carRoot, bool hasCockpitHr)
+        {
+            Transform cur = leaf;
+            while (cur != null && cur != carRoot)
+            {
+                string low = cur.name.Trim().ToLowerInvariant();
+                if (low.Contains("collider") || low.Contains("rim_blur") || low.Contains("_blur") ||
+                    (hasCockpitHr && low.Contains("cockpit_lr")))
+                    return true;
+                cur = cur.parent;
+            }
+            return false;
+        }
+
         private void LogRuntimeSceneIntegrityIfBroken()
         {
             int missingMeshes = 0;
             int brokenMats = 0;
             int disabledBodyRends = 0;
             string sampleIssue = "";
+            bool hasCockpitHr = false;
+            foreach (Transform t in GetComponentsInChildren<Transform>(true))
+            {
+                if (t != null && string.Equals(t.name.Trim(), "COCKPIT_HR", System.StringComparison.OrdinalIgnoreCase))
+                {
+                    hasCockpitHr = true;
+                    break;
+                }
+            }
             foreach (Renderer r in GetComponentsInChildren<Renderer>(true))
             {
                 if (r == null || r is ParticleSystemRenderer || r is TrailRenderer) continue;
-                string low = r.gameObject.name.ToLowerInvariant();
-                bool expectedHidden = low.Contains("collider") || low.Contains("rim_blur") || low.Contains("cockpit_lr");
+                bool expectedHidden = IsExpectedHiddenCarRenderer(r.transform, transform, hasCockpitHr);
                 if (!r.enabled && !expectedHidden)
                 {
                     disabledBodyRends++;

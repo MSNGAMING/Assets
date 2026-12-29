@@ -303,7 +303,8 @@ namespace Aether.Pipeline
                 uac.antialiasing = AntialiasingMode.None; // Hardware 2x/4x MSAA beats post-process TAA/FXAA on mobile TBDR GPUs
             }
 
-            cam.layerCullSpherical = activeSettings.HasFeature(AetherGraphicsFeatures.SphericalLayerCulling);
+            if (GraphicsSettings.currentRenderPipeline == null)
+                cam.layerCullSpherical = activeSettings.HasFeature(AetherGraphicsFeatures.SphericalLayerCulling);
 
             float[] dists = cam.layerCullDistances;
             if (dists == null || dists.Length != 32) dists = new float[32];

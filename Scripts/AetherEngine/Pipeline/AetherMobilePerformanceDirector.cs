@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace Aether.Pipeline
 {
@@ -60,7 +61,8 @@ namespace Aether.Pipeline
             if (cam == null) return;
 
             cam.farClipPlane = Mathf.Max(cam.farClipPlane, defaultFarClipM);
-            cam.layerCullSpherical = true;
+            if (GraphicsSettings.currentRenderPipeline == null)
+                cam.layerCullSpherical = true;
 
             float[] distances = new float[32];
             int foliageLayer = LayerMask.NameToLayer("Foliage");
