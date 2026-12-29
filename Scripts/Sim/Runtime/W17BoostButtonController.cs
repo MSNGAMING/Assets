@@ -9,11 +9,12 @@ using UnityEngine.InputSystem;
 namespace Aether.Driving
 {
     /// <summary>
-    /// Real F1-Game Style ERS / Boost Strat Mode Button with Live Radial Battery SoC Gauge.
-    /// - Tap to cycle: HARVEST (Green) -> BALANCED (Teal) -> DEPLOY/ATTACK (Amber) -> OVERTAKE/MOM (Crimson 350kW).
-    /// - Automatically binds to an existing "BoostButton" / "ErsButton" sprite in your scene if present,
-    ///   or creates a crisp, native-resolution carbon F1 steering-wheel Boost Button above your right-thumb pedal.
-    /// - Keyboard: Press 'E' to cycle strat modes, or hold 'Left Shift' for temporary instant Overtake override.
+    /// Real F1-Game Style Boost / Overtake Button with Live Radial Battery SoC Gauge.
+    /// - Tap to toggle instant OVERTAKE boost (ON/OFF); automatically returns to previous ERS strategy below 3% SoC.
+    /// - Automatically binds strictly to "BoostButton" / "Boost_Button" / "W17_BoostButton" (never hijacks ErsButton/OvertakeButton),
+    ///   or creates a crisp native-resolution button above the right-thumb accelerator pedal.
+    /// - Uses instant finger-down multi-touch + mouse rect polling so it fires reliably while holding throttle.
+    /// - Keyboard: Press 'E' to cycle the 5 ERS strategy modes, or hold 'Left Shift' for temporary instant Overtake override.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class W17BoostButtonController : MonoBehaviour
@@ -38,6 +39,7 @@ namespace Aether.Driving
 
         private GameObject canvasGo;
         private RectTransform buttonRect;
+        private Camera buttonEventCamera;
         private Image buttonBaseImage;
         private Image socRingFillImage;
         private Image socRingBgImage;
@@ -51,6 +53,8 @@ namespace Aether.Driving
         private bool lastBtnWasOvertake;
         private readonly System.Collections.Generic.List<Sprite> createdFallbackSprites = new System.Collections.Generic.List<Sprite>(4);
         private float punchScale = 1f;
+        private bool boostToggleActive;
+        private ErsDeployMode preBoostMode = ErsDeployMode.Balanced;
         private bool shiftOverrideActive;
         private ErsDeployMode preShiftMode = ErsDeployMode.Balanced;
 
@@ -74,15 +78,24 @@ namespace Aether.Driving
             else
                 BuildDefaultBoostButtonUi();
 
+            CacheEventCamera();
             RefreshModeVisuals(force: true);
         }
 
         private void OnDisable()
         {
-            if (shiftOverrideActive && vehiclePhysics != null)
+            if (vehiclePhysics != null)
             {
-                shiftOverrideActive = false;
-                vehiclePhysics.SetErsDeployMode(preShiftMode);
+                if (shiftOverrideActive)
+                {
+                    shiftOverrideActive = false;
+                    vehiclePhysics.SetErsDeployMode(preShiftMode);
+                }
+                if (boostToggleActive)
+                {
+                    boostToggleActive = false;
+                    vehiclePhysics.SetErsDeployMode(preBoostMode);
+                }
             }
         }
 
@@ -98,7 +111,23 @@ namespace Aether.Driving
         {
             if (vehiclePhysics == null || Time.timeScale <= 0.01f) return;
 
+            if (WasBoostRectPressedThisFrame())
+                OnBoostButtonPressed();
+
             HandleKeyboardShortcuts();
+
+            // Automatically disengage OVERTAKE toggle if battery drops below 3%
+            if (boostToggleActive && vehiclePhysics.BatterySoC < 0.03f)
+            {
+                boostToggleActive = false;
+                vehiclePhysics.SetErsDeployMode(preBoostMode != ErsDeployMode.Overtake ? preBoostMode : ErsDeployMode.Balanced);
+            }
+            else if (boostToggleActive && vehiclePhysics.ErsMode != ErsDeployMode.Overtake && !shiftOverrideActive)
+            {
+                // Player switched ERS mode elsewhere (e.g. top-left ERS button or pause menu)
+                boostToggleActive = false;
+            }
+
             RefreshModeVisuals(force: false);
 
             // Smooth tactile button press punch recovery
@@ -113,12 +142,79 @@ namespace Aether.Driving
         {
             if (vehiclePhysics == null || Time.timeScale <= 0.01f) return;
 
-            vehiclePhysics.CycleErsDeployMode();
+            if (!boostToggleActive && vehiclePhysics.ErsMode != ErsDeployMode.Overtake)
+            {
+                if (vehiclePhysics.BatterySoC < 0.03f)
+                {
+                    punchScale = 0.92f;
+                    RefreshModeVisuals(force: true);
+                    return;
+                }
+                preBoostMode = vehiclePhysics.ErsMode;
+                boostToggleActive = true;
+                vehiclePhysics.SetErsDeployMode(ErsDeployMode.Overtake);
+            }
+            else
+            {
+                boostToggleActive = false;
+                ErsDeployMode restore = preBoostMode != ErsDeployMode.Overtake ? preBoostMode : ErsDeployMode.Balanced;
+                vehiclePhysics.SetErsDeployMode(restore);
+            }
+
             punchScale = 0.86f;
             if (hapticsController != null)
                 hapticsController.TriggerOneShot(16, 130);
 
             RefreshModeVisuals(force: true);
+        }
+
+        private bool WasBoostRectPressedThisFrame()
+        {
+            if (buttonRect == null || !buttonRect.gameObject.activeInHierarchy) return false;
+
+            bool polledInputSystem = false;
+#if ENABLE_INPUT_SYSTEM
+            Touchscreen ts = Touchscreen.current;
+            if (ts != null)
+            {
+                polledInputSystem = true;
+                var touches = ts.touches;
+                for (int i = 0; i < touches.Count; i++)
+                {
+                    var t = touches[i];
+                    if (!t.press.wasPressedThisFrame) continue;
+                    Vector2 pos = t.position.ReadValue();
+                    if (RectTransformUtility.RectangleContainsScreenPoint(buttonRect, pos, buttonEventCamera))
+                        return true;
+                }
+            }
+            Mouse mouse = Mouse.current;
+            if (mouse != null)
+            {
+                polledInputSystem = true;
+                if (mouse.leftButton.wasPressedThisFrame)
+                {
+                    Vector2 pos = mouse.position.ReadValue();
+                    if (RectTransformUtility.RectangleContainsScreenPoint(buttonRect, pos, buttonEventCamera))
+                        return true;
+                }
+            }
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+            if (!polledInputSystem)
+            {
+                for (int i = 0; i < Input.touchCount; i++)
+                {
+                    Touch t = Input.GetTouch(i);
+                    if (t.phase != UnityEngine.TouchPhase.Began) continue;
+                    if (RectTransformUtility.RectangleContainsScreenPoint(buttonRect, t.position, buttonEventCamera))
+                        return true;
+                }
+                if (Input.GetMouseButtonDown(0) && RectTransformUtility.RectangleContainsScreenPoint(buttonRect, Input.mousePosition, buttonEventCamera))
+                    return true;
+            }
+#endif
+            return false;
         }
 
         private void HandleKeyboardShortcuts()
@@ -140,7 +236,12 @@ namespace Aether.Driving
 
             if (cyclePressed)
             {
-                OnBoostButtonPressed();
+                boostToggleActive = false;
+                vehiclePhysics.CycleErsDeployMode();
+                punchScale = 0.88f;
+                if (hapticsController != null)
+                    hapticsController.TriggerOneShot(12, 100);
+                RefreshModeVisuals(force: true);
             }
 
             // Hold Left Shift = temporary instant Overtake (like F1 game overtake paddle)
@@ -154,7 +255,7 @@ namespace Aether.Driving
             else if (!shiftHeld && shiftOverrideActive)
             {
                 shiftOverrideActive = false;
-                if (vehiclePhysics.ErsMode == ErsDeployMode.Overtake && preShiftMode != ErsDeployMode.Overtake)
+                if (!boostToggleActive && vehiclePhysics.ErsMode == ErsDeployMode.Overtake && preShiftMode != ErsDeployMode.Overtake)
                     vehiclePhysics.SetErsDeployMode(preShiftMode);
             }
         }
@@ -172,8 +273,8 @@ namespace Aether.Driving
                 lastShownMode = mode;
                 if (modeLabelText != null)
                 {
-                    modeLabelText.text = GetModeShortLabel(mode);
-                    modeLabelText.color = modeCol;
+                    modeLabelText.text = mode == ErsDeployMode.Overtake ? "BOOST ON" : "BOOST";
+                    modeLabelText.color = mode == ErsDeployMode.Overtake ? ColOvertake : modeCol;
                 }
             }
 
@@ -184,7 +285,7 @@ namespace Aether.Driving
                 {
                     lastShownSocPct = pct;
                     socPercentText.text = $"{pct}%";
-                    socPercentText.color = soc < 0.12f ? ColLowBatt : new Color(0.92f, 0.96f, 0.99f, 0.94f);
+                    socPercentText.color = soc < 0.12f ? ColLowBatt : new Color(0.95f, 0.97f, 1.0f, 0.96f);
                 }
             }
 
@@ -251,16 +352,41 @@ namespace Aether.Driving
             };
         }
 
+        private void CacheEventCamera()
+        {
+            if (buttonRect == null) { buttonEventCamera = null; return; }
+            Canvas canvas = buttonRect.GetComponentInParent<Canvas>(true);
+            buttonEventCamera = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay
+                ? canvas.worldCamera
+                : null;
+            if (canvas != null)
+            {
+                GraphicRaycaster gr = canvas.GetComponent<GraphicRaycaster>();
+                if (gr == null) gr = canvas.gameObject.AddComponent<GraphicRaycaster>();
+                gr.enabled = true;
+            }
+        }
+
         private void BindExistingBoostButton(GameObject existing)
         {
             buttonRect = existing.GetComponent<RectTransform>();
             buttonBaseImage = existing.GetComponent<Image>();
-            Button btn = existing.GetComponent<Button>(); if (btn == null) btn = existing.AddComponent<Button>();
-            btn.onClick.RemoveListener(OnBoostButtonPressed);
-            btn.onClick.AddListener(OnBoostButtonPressed);
+            if (buttonBaseImage != null) buttonBaseImage.raycastTarget = true;
 
-            // Add radial SoC ring + crisp mode/percentage overlay on top of user's custom sprite
-            AttachOverlayElements(existing.transform);
+            // Remove duplicate onClick listeners if a Button component exists (instant rect polling is sole authoritative trigger)
+            Button btn = existing.GetComponent<Button>();
+            if (btn != null) btn.onClick.RemoveListener(OnBoostButtonPressed);
+
+            // Add radial SoC ring + crisp BOOST/% overlay inside the button
+            if (existing.transform.Find("SoC_RingFill") == null && existing.transform.Find("ModeLabel") == null)
+                AttachOverlayElements(existing.transform);
+            else
+            {
+                modeLabelText = existing.transform.Find("ModeLabel")?.GetComponent<Text>();
+                socPercentText = existing.transform.Find("SoC_Percent")?.GetComponent<Text>();
+                socRingFillImage = existing.transform.Find("SoC_RingFill")?.GetComponent<Image>();
+                socRingBgImage = existing.transform.Find("SoC_RingBg")?.GetComponent<Image>();
+            }
         }
 
         private void BuildDefaultBoostButtonUi()
@@ -301,11 +427,7 @@ namespace Aether.Driving
             if (btnSprite != null) buttonBaseImage.sprite = btnSprite;
             else buttonBaseImage.color = new Color(0.09f, 0.11f, 0.14f, 0.94f);
             buttonBaseImage.preserveAspect = true;
-
-            Button btn = btnGo.AddComponent<Button>();
-            btn.targetGraphic = buttonBaseImage;
-            btn.transition = Selectable.Transition.None;
-            btn.onClick.AddListener(OnBoostButtonPressed);
+            buttonBaseImage.raycastTarget = true;
 
             AttachOverlayElements(btnGo.transform);
         }
@@ -344,37 +466,37 @@ namespace Aether.Driving
                 socRingFillImage.raycastTarget = false;
             }
 
-            // Mode text pill near bottom of button
-            GameObject modeGo = new GameObject("ModeLabel");
-            modeGo.transform.SetParent(parent, false);
-            RectTransform mrt = modeGo.AddComponent<RectTransform>();
-            mrt.anchorMin = new Vector2(0.08f, 0.14f);
-            mrt.anchorMax = new Vector2(0.92f, 0.34f);
-            mrt.offsetMin = Vector2.zero; mrt.offsetMax = Vector2.zero;
-            modeLabelText = modeGo.AddComponent<Text>();
-            modeLabelText.font = bold;
-            modeLabelText.fontSize = 19;
-            modeLabelText.alignment = TextAnchor.MiddleCenter;
-            modeLabelText.raycastTarget = false;
-            Outline ol = modeGo.AddComponent<Outline>();
-            ol.effectColor = new Color(0f, 0f, 0f, 0.9f);
-            ol.effectDistance = new Vector2(1.5f, -1.5f);
-
-            // Live battery % badge right below the button
+            // Live battery % readout cleanly INSIDE the button so it never overlaps the accelerator pedal
             GameObject pctGo = new GameObject("SoC_Percent");
             pctGo.transform.SetParent(parent, false);
             RectTransform prt = pctGo.AddComponent<RectTransform>();
-            prt.anchorMin = new Vector2(0.10f, -0.22f);
-            prt.anchorMax = new Vector2(0.90f, -0.01f);
+            prt.anchorMin = new Vector2(0.14f, 0.42f);
+            prt.anchorMax = new Vector2(0.86f, 0.68f);
             prt.offsetMin = Vector2.zero; prt.offsetMax = Vector2.zero;
             socPercentText = pctGo.AddComponent<Text>();
             socPercentText.font = bold;
-            socPercentText.fontSize = 20;
+            socPercentText.fontSize = 26;
             socPercentText.alignment = TextAnchor.MiddleCenter;
             socPercentText.raycastTarget = false;
             Outline pol = pctGo.AddComponent<Outline>();
-            pol.effectColor = new Color(0f, 0f, 0f, 0.9f);
+            pol.effectColor = new Color(0f, 0f, 0f, 0.92f);
             pol.effectDistance = new Vector2(1.5f, -1.5f);
+
+            // BOOST / BOOST ON label cleanly inside lower half of button
+            GameObject modeGo = new GameObject("ModeLabel");
+            modeGo.transform.SetParent(parent, false);
+            RectTransform mrt = modeGo.AddComponent<RectTransform>();
+            mrt.anchorMin = new Vector2(0.10f, 0.16f);
+            mrt.anchorMax = new Vector2(0.90f, 0.36f);
+            mrt.offsetMin = Vector2.zero; mrt.offsetMax = Vector2.zero;
+            modeLabelText = modeGo.AddComponent<Text>();
+            modeLabelText.font = bold;
+            modeLabelText.fontSize = 18;
+            modeLabelText.alignment = TextAnchor.MiddleCenter;
+            modeLabelText.raycastTarget = false;
+            Outline ol = modeGo.AddComponent<Outline>();
+            ol.effectColor = new Color(0f, 0f, 0f, 0.92f);
+            ol.effectDistance = new Vector2(1.5f, -1.5f);
         }
 
         private Sprite LoadSprite(string resourcePath)
@@ -390,7 +512,8 @@ namespace Aether.Driving
 
         private static GameObject FindCustomSceneBoostButton()
         {
-            string[] names = { "BoostButton", "Boost_Button", "ErsButton", "ERS_Button", "OvertakeButton" };
+            // Strict boost-only names so W17BoostButtonController never hijacks MobileDriveInput's ErsButton / OvertakeButton
+            string[] names = { "BoostButton", "Boost_Button", "W17_BoostButton" };
             RectTransform[] all = FindObjectsByType<RectTransform>(FindObjectsSortMode.None);
             for (int i = 0; i < all.Length; i++)
             {

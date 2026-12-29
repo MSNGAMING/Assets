@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using Aether.Hud;
 using UnityEngine.UI;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.UI;
 #endif
 
 namespace Aether.Driving
@@ -55,6 +57,12 @@ namespace Aether.Driving
         private GameObject pauseBtnGo;
         private GameObject pauseMenuRoot;
         private GameObject pitSetupRoot;
+        private GameObject simpleSetupPage;
+        private GameObject tabStripGo;
+        private RectTransform setupBodyRect;
+        private Text pitHeaderTitleText;
+        private Text advancedToggleBtnLabel;
+        private bool showAdvancedSetup;
 
         private readonly GameObject[] setupPages = new GameObject[TabCount];
         private readonly Image[] setupTabLines = new Image[TabCount];
@@ -74,6 +82,14 @@ namespace Aether.Driving
         private Text tcBtnLabel;
         private Text absBtnLabel;
         private Text hapticsBtnLabel;
+        private Text simpleHandlingBtnLabel;
+        private Text simpleTcBtnLabel;
+        private Text simpleAbsBtnLabel;
+        private Text simplePedalBtnLabel;
+        private Text simpleCompoundBtnLabel;
+        private Text simpleBlanketsBtnLabel;
+        private Text simpleErsBtnLabel;
+        private Text simpleHapticsBtnLabel;
         private Text presetStatusText;
         private readonly Text[] slotLoadLabels = new Text[3];
 
@@ -91,13 +107,14 @@ namespace Aether.Driving
             if (hapticsController == null) hapticsController = FindAnyObjectByType<W17MobileHapticsController>();
             multiHud = GetComponent<W17MultiHudManager>();
             if (multiHud == null) multiHud = FindAnyObjectByType<W17MultiHudManager>();
-            lapTimer = FindAnyObjectByType<LapTimer>();
+            lapTimer = LapTimer.SelectBestLapTimer();
 
             session = W17GameSessionManager.EnsureInstance();
         }
 
         private void Start()
         {
+            EnsureEventSystem();
             boldFont = CmrtHudTheme.ArchivoBoldFont;
             mediumFont = CmrtHudTheme.ArchivoMediumFont;
             displayFont = CmrtHudTheme.OptiEdgarFont;
@@ -108,6 +125,30 @@ namespace Aether.Driving
 
             BuildClassicPauseUi();
             SetPaused(false);
+        }
+
+        private static void EnsureEventSystem()
+        {
+            EventSystem es = FindAnyObjectByType<EventSystem>(FindObjectsInactive.Include);
+            if (es == null)
+            {
+                GameObject esGo = new GameObject("EventSystem");
+                es = esGo.AddComponent<EventSystem>();
+            }
+#if ENABLE_INPUT_SYSTEM
+            InputSystemUIInputModule uiMod = es.GetComponent<InputSystemUIInputModule>();
+            if (uiMod == null)
+            {
+                StandaloneInputModule legacy = es.GetComponent<StandaloneInputModule>();
+                if (legacy != null) Destroy(legacy);
+                uiMod = es.gameObject.AddComponent<InputSystemUIInputModule>();
+            }
+            uiMod.enabled = true;
+#else
+            StandaloneInputModule legacyMod = es.GetComponent<StandaloneInputModule>();
+            if (legacyMod == null) legacyMod = es.gameObject.AddComponent<StandaloneInputModule>();
+            legacyMod.enabled = true;
+#endif
         }
 
         private void OnDestroy()
@@ -164,12 +205,41 @@ namespace Aether.Driving
         private void OpenPitSetup()
         {
             pitModifiedFuelOrCompound = false;
+            showAdvancedSetup = false;
             SyncWorkingSetupFromCar();
             if (pauseMenuRoot != null) pauseMenuRoot.SetActive(false);
             if (pitSetupRoot != null) pitSetupRoot.SetActive(true);
-            SelectSetupTab(0);
+            ApplySetupComplexityMode();
             RefreshSliders();
             RefreshLabelsAndTelemetry();
+        }
+
+        private void ToggleAdvancedSetupMode()
+        {
+            showAdvancedSetup = !showAdvancedSetup;
+            ApplySetupComplexityMode();
+            RefreshSliders();
+            RefreshLabelsAndTelemetry();
+        }
+
+        private void ApplySetupComplexityMode()
+        {
+            if (simpleSetupPage != null) simpleSetupPage.SetActive(!showAdvancedSetup);
+            if (tabStripGo != null) tabStripGo.SetActive(showAdvancedSetup);
+            if (setupBodyRect != null)
+                setupBodyRect.anchorMax = new Vector2(0.985f, showAdvancedSetup ? 0.825f : 0.895f);
+            if (pitHeaderTitleText != null)
+                pitHeaderTitleText.text = showAdvancedSetup ? "ADVANCED CAR SETUP" : "CAR SETUP";
+            if (advancedToggleBtnLabel != null)
+                advancedToggleBtnLabel.text = showAdvancedSetup ? "SIMPLE VIEW" : "ADVANCED SETUP";
+
+            if (showAdvancedSetup)
+                SelectSetupTab(0);
+            else
+            {
+                for (int i = 0; i < setupPages.Length; i++)
+                    if (setupPages[i] != null) setupPages[i].SetActive(false);
+            }
         }
 
         private void ClosePitSetupToPauseMenu()
@@ -295,8 +365,8 @@ namespace Aether.Driving
             safeRt.anchorMin = new Vector2(sa.x / sw, sa.y / sh);
             safeRt.anchorMax = new Vector2((sa.x + sa.width) / sw, (sa.y + sa.height) / sh);
 
-            // 1. Minimalist Top-Right Sim Pause Button
-            GameObject pOuter = CreateBox(safeRoot.transform, "PauseButton", new Vector2(0.755f, 0.925f), new Vector2(0.848f, 0.978f), ColBorder);
+            // 1. Minimalist Top-Center-Right Pause Button (clear of both CMRT_Sectors and top-left cockpit buttons)
+            GameObject pOuter = CreateBox(safeRoot.transform, "PauseButton", new Vector2(0.615f, 0.925f), new Vector2(0.705f, 0.978f), ColBorder);
             pauseBtnGo = pOuter;
             GameObject pInner = CreateBox(pOuter.transform, "Inner", Vector2.zero, Vector2.one, new Color(0.06f, 0.08f, 0.10f, 0.88f));
             RectTransform prt = pInner.GetComponent<RectTransform>();
@@ -304,18 +374,18 @@ namespace Aether.Driving
             Button pBtn = pInner.AddComponent<Button>();
             pBtn.targetGraphic = pInner.GetComponent<Image>();
             pBtn.onClick.AddListener(() => SetPaused(true));
-            CreateText(pInner.transform, "L", "||  PAUSE", boldFont, 17, ColText, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one);
+            CreateText(pInner.transform, "L", "||  PAUSE", boldFont, 16, ColText, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one);
 
-            // 2. Classic 2-Column Pause Overlay (fullscreen dim backdrop on canvasGo, interactive panels inside safeRoot)
+            // 2. Clean 2-Column Pause Overlay (fullscreen dim backdrop on canvasGo, interactive panels inside safeRoot)
             pauseMenuRoot = CreateBox(canvasGo.transform, "PauseOverlay", Vector2.zero, Vector2.one, ColOverlay);
             GameObject pauseSafe = CreateBox(pauseMenuRoot.transform, "PauseSafe", safeRt.anchorMin, safeRt.anchorMax, Color.clear);
 
             GameObject leftMenu = CreateFramedPanel(pauseSafe.transform, "PauseList", new Vector2(0.16f, 0.22f), new Vector2(0.45f, 0.78f));
-            CreateSectionHeader(leftMenu.transform, "SESSION MENU", 0.87f, 1f);
+            CreateSectionHeader(leftMenu.transform, "PAUSED", 0.87f, 1f);
 
-            CreateFlatButton(leftMenu.transform, "ResumeBtn", "RESUME SESSION", boldFont, 18, ColAccent, Color.white,
+            CreateFlatButton(leftMenu.transform, "ResumeBtn", "RESUME", boldFont, 19, ColAccent, Color.white,
                 new Vector2(0.05f, 0.73f), new Vector2(0.95f, 0.835f), () => SetPaused(false), out _, out _);
-            CreateFlatButton(leftMenu.transform, "PitBtn", "GARAGE / FULL CAR SETUP", boldFont, 18, ColRow, ColText,
+            CreateFlatButton(leftMenu.transform, "PitBtn", "CAR SETUP", boldFont, 18, ColRow, ColText,
                 new Vector2(0.05f, 0.60f), new Vector2(0.95f, 0.705f), OpenPitSetup, out _, out _);
             CreateFlatButton(leftMenu.transform, "HudBtn", "HUD: CMRT ESSENTIAL", boldFont, 18, ColRow, ColText,
                 new Vector2(0.05f, 0.47f), new Vector2(0.95f, 0.575f), () =>
@@ -340,38 +410,40 @@ namespace Aether.Driving
                     SyncWorkingSetupFromCar();
                     RefreshLabelsAndTelemetry();
                 }, out _, out weatherCycleLabel);
-            CreateFlatButton(leftMenu.transform, "RestartBtn", "RESTART SESSION", boldFont, 18, ColRow, ColText,
+            CreateFlatButton(leftMenu.transform, "RestartBtn", "RESTART", boldFont, 18, ColRow, ColText,
                 new Vector2(0.05f, 0.21f), new Vector2(0.95f, 0.315f), () => session.RestartCurrentSession(), out _, out _);
-            CreateFlatButton(leftMenu.transform, "ExitBtn", "EXIT TO MAIN MENU", boldFont, 18, ColDanger, ColText,
+            CreateFlatButton(leftMenu.transform, "ExitBtn", "MAIN MENU", boldFont, 18, ColDanger, ColText,
                 new Vector2(0.05f, 0.06f), new Vector2(0.95f, 0.165f), () => session.ReturnToMainMenu(), out _, out _);
 
             GameObject rightInfo = CreateFramedPanel(pauseSafe.transform, "TelemetryInfo", new Vector2(0.47f, 0.22f), new Vector2(0.84f, 0.78f));
-            CreateSectionHeader(rightInfo.transform, "LIVE PIT-WALL TELEMETRY", 0.87f, 1f);
+            CreateSectionHeader(rightInfo.transform, "SESSION INFO", 0.87f, 1f);
             liveTelemetrySummaryText = CreateText(rightInfo.transform, "Summary", "", mediumFont, 19, ColText, TextAnchor.UpperLeft,
                 new Vector2(0.05f, 0.06f), new Vector2(0.95f, 0.83f));
 
-            // 3. Full AC / iRacing / F1 7-Tab Scrollable Pit Garage Window (inside safe area)
+            // 3. Simple-First Car Setup Window with ADVANCED SETUP toggle for full 7-tab sim garage
             pitSetupRoot = CreateBox(canvasGo.transform, "PitSetupOverlay", Vector2.zero, Vector2.one, ColOverlay);
             GameObject pitSafe = CreateBox(pitSetupRoot.transform, "PitSafe", safeRt.anchorMin, safeRt.anchorMax, Color.clear);
             GameObject pitWin = CreateFramedPanel(pitSafe.transform, "PitWindow", new Vector2(0.04f, 0.04f), new Vector2(0.96f, 0.96f));
 
             GameObject pitHdr = CreateBox(pitWin.transform, "PitHdr", new Vector2(0f, 0.91f), new Vector2(1f, 1f), ColHeader);
             CreateHairline(pitHdr.transform, false, 0f, ColBorder);
-            CreateText(pitHdr.transform, "T", "AETHER SIM GARAGE  —  FULL ENGINEERING & CONTROL SETUP", displayFont, 22, ColText, TextAnchor.MiddleLeft,
-                new Vector2(0.02f, 0f), new Vector2(0.80f, 1f));
+            pitHeaderTitleText = CreateText(pitHdr.transform, "T", "CAR SETUP", displayFont, 24, ColText, TextAnchor.MiddleLeft,
+                new Vector2(0.025f, 0f), new Vector2(0.62f, 1f));
+            CreateFlatButton(pitHdr.transform, "AdvancedToggleBtn", "ADVANCED SETUP", boldFont, 15, ColRow, ColText,
+                new Vector2(0.66f, 0.16f), new Vector2(0.865f, 0.84f), ToggleAdvancedSetupMode, out _, out advancedToggleBtnLabel);
             CreateFlatButton(pitHdr.transform, "BackBtn", "< BACK", boldFont, 16, ColRow, ColText,
-                new Vector2(0.88f, 0.15f), new Vector2(0.98f, 0.85f), ClosePitSetupToPauseMenu, out _, out _);
+                new Vector2(0.88f, 0.16f), new Vector2(0.98f, 0.84f), ClosePitSetupToPauseMenu, out _, out _);
 
-            // 7 Underline Tabs
-            GameObject tabStrip = CreateBox(pitWin.transform, "TabStrip", new Vector2(0f, 0.835f), new Vector2(1f, 0.91f), ColPanel);
-            CreateHairline(tabStrip.transform, false, 0f, ColBorder);
+            // 7 Underline Tabs (hidden in Simple View)
+            tabStripGo = CreateBox(pitWin.transform, "TabStrip", new Vector2(0f, 0.835f), new Vector2(1f, 0.91f), ColPanel);
+            CreateHairline(tabStripGo.transform, false, 0f, ColBorder);
             string[] tabNames = { "AERO & TYRES", "SPRINGS & HEAVE", "DAMPERS", "GEOMETRY", "BRAKES & DIFF", "CONTROLS", "ASSISTS & PRESETS" };
             float tabW = 0.98f / TabCount;
             for (int i = 0; i < TabCount; i++)
             {
                 int idx = i;
                 float x0 = 0.01f + i * tabW;
-                GameObject tgo = CreateBox(tabStrip.transform, $"Tab_{i}", new Vector2(x0, 0f), new Vector2(x0 + tabW - 0.004f, 1f), Color.clear);
+                GameObject tgo = CreateBox(tabStripGo.transform, $"Tab_{i}", new Vector2(x0, 0f), new Vector2(x0 + tabW - 0.004f, 1f), Color.clear);
                 Button tb = tgo.AddComponent<Button>();
                 tb.transition = Selectable.Transition.None;
                 tb.onClick.AddListener(() => SelectSetupTab(idx));
@@ -379,7 +451,46 @@ namespace Aether.Driving
                 setupTabLines[i] = CreateBox(tgo.transform, "UL", new Vector2(0.04f, 0f), new Vector2(0.96f, 0.07f), ColAccent).GetComponent<Image>();
             }
 
-            GameObject body = CreateBox(pitWin.transform, "Body", new Vector2(0.015f, 0.125f), new Vector2(0.985f, 0.825f), Color.clear);
+            GameObject body = CreateBox(pitWin.transform, "Body", new Vector2(0.015f, 0.125f), new Vector2(0.985f, 0.895f), Color.clear);
+            setupBodyRect = body.GetComponent<RectTransform>();
+
+            // SIMPLE VIEW (default when opening Car Setup — clean, jargon-free mobile essentials)
+            Transform cSimple = CreateScrollablePage(body.transform, "P_SimpleSetup", out simpleSetupPage);
+            AddScrollSectionTitle(cSimple, "DRIVING MODE & ASSISTS");
+            AddScrollButtonRow(cSimple,
+                ("MODE", () => { workingSetup.handlingTier = (HandlingPresetTier)(((int)workingSetup.handlingTier + 1) % 3); RefreshLabelsAndTelemetry(); }), t => simpleHandlingBtnLabel = t,
+                ("TC", () => { workingSetup.tractionControl = (TractionControlMode)(((int)workingSetup.tractionControl + 1) % 3); RefreshLabelsAndTelemetry(); }), t => simpleTcBtnLabel = t,
+                ("ABS", () => { workingSetup.absEnabled = !workingSetup.absEnabled; RefreshLabelsAndTelemetry(); }), t => simpleAbsBtnLabel = t);
+            AddScrollButtonRow(cSimple,
+                ("PEDAL MODE", () => { workingSetup.pedalInputMode = (workingSetup.pedalInputMode + 1) % 3; RefreshLabelsAndTelemetry(); }), t => simplePedalBtnLabel = t,
+                ("HAPTICS", () =>
+                {
+                    bool cur = hapticsController != null ? hapticsController.HapticsEnabled : (PlayerPrefs.GetInt(W17MobileHapticsController.PrefsKeyHapticsEnabled, 1) != 0);
+                    bool next = !cur;
+                    if (hapticsController != null) hapticsController.HapticsEnabled = next;
+                    else { PlayerPrefs.SetInt(W17MobileHapticsController.PrefsKeyHapticsEnabled, next ? 1 : 0); PlayerPrefs.Save(); }
+                    RefreshLabelsAndTelemetry();
+                }), t => simpleHapticsBtnLabel = t);
+
+            AddScrollSectionTitle(cSimple, "STEERING FEEL");
+            AddScrollSlider(cSimple, "STEERING SENSITIVITY (Higher = sharper tilt turn-in)", 0.50f, 1.80f, () => workingSetup.tiltSensitivity, v => $"{v:F2}x", v => workingSetup.tiltSensitivity = v);
+            AddScrollSlider(cSimple, "STEERING SMOOTHNESS (Lower = calmer on straights)", 4f, 25f, () => workingSetup.steeringResponse, v => $"{v:F1}", v => workingSetup.steeringResponse = v);
+
+            AddScrollSectionTitle(cSimple, "TYRES, FUEL & BRAKES");
+            AddScrollButtonRow(cSimple,
+                ("TYRES", () => { workingSetup.compound = (PirelliCompound2026)(((int)workingSetup.compound + 1) % 7); pitModifiedFuelOrCompound = true; RefreshLabelsAndTelemetry(); }), t => simpleCompoundBtnLabel = t,
+                ("BLANKETS", () => { workingSetup.tyreBlankets = !workingSetup.tyreBlankets; pitModifiedFuelOrCompound = true; RefreshLabelsAndTelemetry(); }), t => simpleBlanketsBtnLabel = t,
+                ("BATTERY", () => { workingSetup.ersMode = (ErsDeployMode)(((int)workingSetup.ersMode + 1) % 5); RefreshLabelsAndTelemetry(); }), t => simpleErsBtnLabel = t);
+            AddScrollSlider(cSimple, "FUEL LOAD (Less fuel = lighter & faster)", 8f, 110f, () => workingSetup.fuelKg, v => $"{v:F0} kg", v => { workingSetup.fuelKg = v; pitModifiedFuelOrCompound = true; });
+            AddScrollSlider(cSimple, "BRAKE BALANCE (Higher % = more stable braking)", 48f, 63f, () => workingSetup.brakeBiasFrontPercent, v => $"{v:F1}% Front", v => workingSetup.brakeBiasFrontPercent = v);
+
+            AddScrollSectionTitle(cSimple, "QUICK PRESETS  (Need springs, dampers & aero? Tap ADVANCED SETUP above)");
+            AddScrollButtonRow(cSimple,
+                ("BALANCED", () => LoadPresetIntoWorking(W17CarSetupData.CreateW17StockDefaults(), "BALANCED")), null,
+                ("QUALIFYING", () => LoadPresetIntoWorking(W17CarSetupData.CreateQualifyingAttackPreset(), "QUALIFYING")), null,
+                ("HIGH SPEED", () => LoadPresetIntoWorking(W17CarSetupData.CreateMonzaLowDragPreset(), "HIGH SPEED (MONZA)")), null);
+            AddScrollButtonRow(cSimple,
+                ("MAX GRIP (MONACO)", () => LoadPresetIntoWorking(W17CarSetupData.CreateMonacoMaxDownforcePreset(), "MAX GRIP (MONACO)")), null);
 
             // TAB 0: AERO & TYRES
             Transform c0 = CreateScrollablePage(body.transform, "P_AeroTyres", out setupPages[0]);
@@ -514,17 +625,19 @@ namespace Aether.Driving
             // Footer Bar
             GameObject pFoot = CreateBox(pitWin.transform, "PitFooter", new Vector2(0f, 0f), new Vector2(1f, 0.11f), ColHeader);
             CreateHairline(pFoot.transform, false, 1f, ColBorder);
-            CreateFlatButton(pFoot.transform, "ResetBtn", "RESET STOCK", boldFont, 17, ColDanger, ColText,
-                new Vector2(0.02f, 0.18f), new Vector2(0.22f, 0.82f), () =>
+            CreateFlatButton(pFoot.transform, "CancelBtn", "CANCEL", boldFont, 16, ColRow, ColText,
+                new Vector2(0.02f, 0.18f), new Vector2(0.18f, 0.82f), ClosePitSetupToPauseMenu, out _, out _);
+            CreateFlatButton(pFoot.transform, "ResetBtn", "RESET DEFAULTS", boldFont, 16, ColDanger, ColText,
+                new Vector2(0.20f, 0.18f), new Vector2(0.40f, 0.82f), () =>
                 {
                     workingSetup = W17CarSetupData.CreateW17StockDefaults();
                     RefreshSliders();
                     ApplyWorkingSetupAndResume(resetFuelAndTyres: true);
                 }, out _, out _);
-            CreateFlatButton(pFoot.transform, "ApplyPitBtn", "APPLY + FRESH TYRES & FUEL", boldFont, 16, ColGreen, Color.white,
-                new Vector2(0.24f, 0.18f), new Vector2(0.58f, 0.82f), () => ApplyWorkingSetupAndResume(resetFuelAndTyres: true), out _, out _);
-            CreateFlatButton(pFoot.transform, "ApplyBtn", "APPLY & RETURN TO TRACK", boldFont, 18, ColAccent, Color.white,
-                new Vector2(0.60f, 0.18f), new Vector2(0.98f, 0.82f), () => ApplyWorkingSetupAndResume(resetFuelAndTyres: false), out _, out _);
+            CreateFlatButton(pFoot.transform, "ApplyPitBtn", "APPLY + NEW TYRES", boldFont, 16, ColGreen, Color.white,
+                new Vector2(0.42f, 0.18f), new Vector2(0.70f, 0.82f), () => ApplyWorkingSetupAndResume(resetFuelAndTyres: true), out _, out _);
+            CreateFlatButton(pFoot.transform, "ApplyBtn", "APPLY & DRIVE", boldFont, 18, ColAccent, Color.white,
+                new Vector2(0.72f, 0.18f), new Vector2(0.98f, 0.82f), () => ApplyWorkingSetupAndResume(resetFuelAndTyres: false), out _, out _);
         }
 
         private void SelectSetupTab(int idx)
@@ -541,7 +654,7 @@ namespace Aether.Driving
         {
             if (liveTelemetrySummaryText != null)
             {
-                if (lapTimer == null) lapTimer = FindAnyObjectByType<LapTimer>();
+                if (lapTimer == null) lapTimer = LapTimer.SelectBestLapTimer();
                 string curLap = lapTimer != null && lapTimer.RaceStarted ? $"LAP {lapTimer.CurrentLap}  ({LapTimer.FormatTime(lapTimer.CurrentLapTime)})" : "OUT LAP";
                 string bestLap = lapTimer != null && lapTimer.HasBestLap ? LapTimer.FormatTime(lapTimer.BestLapTime) : "--:--.---";
                 string validStr = lapTimer != null && !lapTimer.IsCurrentLapValid ? "INVALIDATED (TRACK LIMITS)" : "VALID";
@@ -550,15 +663,14 @@ namespace Aether.Driving
                 string cmp = TireThermalParameters.GetCompoundShortName(workingSetup.compound);
 
                 liveTelemetrySummaryText.text =
-                    $"CURRENT LAP:    {curLap}\n" +
-                    $"SESSION BEST:   {bestLap}\n" +
-                    $"LAP STATUS:     {validStr}\n\n" +
-                    $"WEATHER:        {session.selectedWeather}\n" +
-                    $"COMPOUND:       {cmp}\n" +
-                    $"HANDLING TIER:  {workingSetup.handlingTier}\n" +
-                    $"ERS STRAT:      {workingSetup.ersMode}  (BATTERY {soc}%)\n" +
-                    $"FUEL REMAINING: {fuel:F1} kg\n" +
-                    $"BRAKE BIAS:     {workingSetup.brakeBiasFrontPercent:F1}% FRONT";
+                    $"LAP:        {curLap}\n" +
+                    $"BEST:       {bestLap}\n" +
+                    $"STATUS:     {validStr}\n\n" +
+                    $"MODE:       {workingSetup.handlingTier}\n" +
+                    $"TYRES:      {cmp}\n" +
+                    $"FUEL:       {fuel:F1} kg\n" +
+                    $"BATTERY:    {soc}%  ({workingSetup.ersMode})\n" +
+                    $"BRAKES:     {workingSetup.brakeBiasFrontPercent:F1}% Front";
             }
 
             if (hudCycleLabel != null)
@@ -567,23 +679,36 @@ namespace Aether.Driving
                 hudCycleLabel.text = "HUD: " + W17MultiHudManager.GetStyleDisplayName(st);
             }
             if (weatherCycleLabel != null) weatherCycleLabel.text = $"WEATHER: {session.selectedWeather.ToString().ToUpperInvariant()}";
-            if (compoundBtnLabel != null) compoundBtnLabel.text = $"COMPOUND: {TireThermalParameters.GetCompoundShortName(workingSetup.compound)}";
-            if (blanketsBtnLabel != null) blanketsBtnLabel.text = $"TYRE BLANKETS: {(workingSetup.tyreBlankets ? "ON" : "OFF")}";
+
+            string cmpShort = TireThermalParameters.GetCompoundShortName(workingSetup.compound);
+            string blanketsTxt = $"BLANKETS: {(workingSetup.tyreBlankets ? "ON" : "OFF")}";
+            string ersTxt = $"ERS: {workingSetup.ersMode.ToString().ToUpperInvariant()}";
+            string modeName = workingSetup.pedalInputMode == 0 ? "ANALOG SLIDE" : (workingSetup.pedalInputMode == 1 ? "PROGRESSIVE RAMP" : "HYBRID SLIDE");
+            string tierTxt = $"MODE: {workingSetup.handlingTier.ToString().ToUpperInvariant()}";
+            string tcTxt = $"TC: {workingSetup.tractionControl.ToString().ToUpperInvariant()}";
+            string absTxt = $"ABS: {(workingSetup.absEnabled ? "ON" : "OFF")}";
+            bool hOn = hapticsController != null ? hapticsController.HapticsEnabled : (PlayerPrefs.GetInt(W17MobileHapticsController.PrefsKeyHapticsEnabled, 1) != 0);
+            string hapTxt = $"HAPTICS: {(hOn ? "ON" : "OFF")}";
+
+            if (compoundBtnLabel != null) compoundBtnLabel.text = $"COMPOUND: {cmpShort}";
+            if (blanketsBtnLabel != null) blanketsBtnLabel.text = $"TYRE {blanketsTxt}";
             if (activeAeroBtnLabel != null) activeAeroBtnLabel.text = $"AUTO X-AERO: {(workingSetup.autoActiveAero ? "ON" : "OFF")}";
             if (ersBtnLabel != null) ersBtnLabel.text = $"ERS STRAT: {workingSetup.ersMode.ToString().ToUpperInvariant()}";
-            if (pedalModeBtnLabel != null)
-            {
-                string modeName = workingSetup.pedalInputMode == 0 ? "ANALOG SLIDE" : (workingSetup.pedalInputMode == 1 ? "PROGRESSIVE RAMP" : "HYBRID SLIDE");
-                pedalModeBtnLabel.text = $"PEDAL MODE: {modeName}";
-            }
+            if (pedalModeBtnLabel != null) pedalModeBtnLabel.text = $"PEDAL MODE: {modeName}";
             if (handlingTierBtnLabel != null) handlingTierBtnLabel.text = $"PHYSICS: {workingSetup.handlingTier.ToString().ToUpperInvariant()}";
-            if (tcBtnLabel != null) tcBtnLabel.text = $"TC: {workingSetup.tractionControl.ToString().ToUpperInvariant()}";
-            if (absBtnLabel != null) absBtnLabel.text = $"ABS: {(workingSetup.absEnabled ? "ON" : "OFF")}";
-            if (hapticsBtnLabel != null)
-            {
-                bool hOn = hapticsController != null ? hapticsController.HapticsEnabled : (PlayerPrefs.GetInt(W17MobileHapticsController.PrefsKeyHapticsEnabled, 1) != 0);
-                hapticsBtnLabel.text = $"HAPTICS: {(hOn ? "ON" : "OFF")}";
-            }
+            if (tcBtnLabel != null) tcBtnLabel.text = tcTxt;
+            if (absBtnLabel != null) absBtnLabel.text = absTxt;
+            if (hapticsBtnLabel != null) hapticsBtnLabel.text = hapTxt;
+
+            if (simpleCompoundBtnLabel != null) simpleCompoundBtnLabel.text = $"TYRES: {cmpShort}";
+            if (simpleBlanketsBtnLabel != null) simpleBlanketsBtnLabel.text = blanketsTxt;
+            if (simpleErsBtnLabel != null) simpleErsBtnLabel.text = ersTxt;
+            if (simplePedalBtnLabel != null) simplePedalBtnLabel.text = $"PEDALS: {modeName}";
+            if (simpleHandlingBtnLabel != null) simpleHandlingBtnLabel.text = tierTxt;
+            if (simpleTcBtnLabel != null) simpleTcBtnLabel.text = tcTxt;
+            if (simpleAbsBtnLabel != null) simpleAbsBtnLabel.text = absTxt;
+            if (simpleHapticsBtnLabel != null) simpleHapticsBtnLabel.text = hapTxt;
+
             for (int i = 0; i < 3; i++)
             {
                 if (slotLoadLabels[i] != null)
