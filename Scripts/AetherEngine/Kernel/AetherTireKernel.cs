@@ -109,7 +109,9 @@ namespace Aether.Kernel
             float standingWaterDragN,
             bool isLeft,
             float puncture01,
-            float dt)
+            float dt,
+            KernelHandlingAssistMode assistMode = KernelHandlingAssistMode.SimRaw,
+            float offTrackSpeedDragScale = 1f)
         {
             float optHotBar = optimalHotPressureBar > 0.5f ? optimalHotPressureBar : spec.OptimalHotPressureBar;
             float pDeltaFromOpt = w.PressureBar - optHotBar;
@@ -211,20 +213,25 @@ namespace Aether.Kernel
             }
             else if (contact.Surface == SurfaceKind.MainAsphalt || contact.Surface == SurfaceKind.RunoffAsphalt)
             {
-                w.DirtContamination01 = AetherMath.Clamp01(w.DirtContamination01 - absVLong * dt * 0.020f);
+                // Scrub dirt off 2x faster on clean tarmac so off-track excursions recover crisply
+                w.DirtContamination01 = AetherMath.Clamp01(w.DirtContamination01 - absVLong * dt * 0.040f);
                 if (contact.RubberGroove01 < 0.25f && contact.WaterDepthMm < 0.2f && absVLong > 14f)
                     w.MarbleContamination01 = AetherMath.Clamp01(w.MarbleContamination01 + absVLong * dt * 0.0028f * (0.25f - contact.RubberGroove01));
                 else if (contact.RubberGroove01 >= 0.40f || contact.WaterDepthMm >= 0.2f)
                     w.MarbleContamination01 = AetherMath.Clamp01(w.MarbleContamination01 - absVLong * dt * 0.0095f);
             }
 
-            float dirtMult = 1f - w.DirtContamination01 * 0.24f - w.MarbleContamination01 * 0.075f;
+            // Max dirt grip loss capped at -12% (down from -24%) so grass stays steerable and recoverable
+            float dirtMult = 1f - w.DirtContamination01 * 0.12f - w.MarbleContamination01 * 0.075f;
             float grooveMult = 1f + contact.RubberGroove01 * 0.055f;
             float punctureMult = 1f - puncture01 * 0.58f;
 
             // 5. Load-sensitive Magic Formula 6.1 peak friction (SIMD precomputed loadSens + pressureCrown)
-            // Balanced thermal shear softening: prevents minor slips from snowballing while keeping big slides progressive
-            float slidingDecay = 1f / (1f + 0.0082f * w.SlipVelocityMps);
+            // Tier-scaled post-peak curve softening: SimRaw stays 100% pure; Default & MobileForgiving drop off progressively instead of snapping!
+            float slidingDecayRate = assistMode == KernelHandlingAssistMode.MobileForgiving
+                ? 0.0046f
+                : (assistMode == KernelHandlingAssistMode.CodemastersEdge ? 0.0062f : 0.0082f);
+            float slidingDecay = 1f / (1f + slidingDecayRate * w.SlipVelocityMps);
             float envMult = contact.GripScale * thermalMult * precomputedPressureCrown * wearMult * wetGripMult * dirtMult * grooveMult * punctureMult * precomputedLoadSens * slidingDecay;
 
             // Authentic Kunos/iRacing camber-dependent lateral peak grip
@@ -236,36 +243,85 @@ namespace Aether.Kernel
             float muX = spec.BaseMuX * envMult;
             float muY = spec.BaseMuY * envMult * camberGripMult;
 
-            // 6. Pure Magic Formula Curves (X & Y) with strong F1 cornering bite and catchable breakaway
-            const float Cx = 1.49f;
-            const float Cy = 1.50f;
-            const float Ex = -0.06f;
-            const float Ey = -0.08f;
-            float Bx = 31.5f / (Cx * MathF.Max(0.4f, muX));
-            float By = 32.5f / (Cy * MathF.Max(0.4f, muY));
+            // 6. Pure Magic Formula Curves (X & Y) — SimRaw unchanged; Default & MobileForgiving widen peak slip plateau & flatten post-peak cliff
+            float cx = 1.49f;
+            float cy = 1.50f;
+            float ex = -0.06f;
+            float ey = -0.08f;
+            float bxScale = 31.5f;
+            float byScale = 32.5f;
+            float gXFloor = 0.64f;
+            float gYFloor = 0.66f;
+            float gXCoupling = 3.9f;
+            float gYCoupling = 3.5f;
+
+            if (assistMode == KernelHandlingAssistMode.CodemastersEdge)
+            {
+                // Default mode: progressive, predictable drop-off past peak slip
+                cx = 1.34f;
+                cy = 1.35f;
+                ex = -0.40f;
+                ey = -0.45f;
+                bxScale = 29.0f;
+                byScale = 30.0f;
+                gXFloor = 0.70f;
+                gYFloor = 0.72f;
+                gXCoupling = 3.4f;
+                gYCoupling = 3.1f;
+            }
+            else if (assistMode == KernelHandlingAssistMode.MobileForgiving)
+            {
+                // Mobile Forgiving: wider peak-grip window & smooth catchable tail for touch/tilt inputs
+                cx = 1.24f;
+                cy = 1.25f;
+                ex = -0.60f;
+                ey = -0.64f;
+                bxScale = 26.8f;
+                byScale = 27.6f;
+                gXFloor = 0.76f;
+                gYFloor = 0.78f;
+                gXCoupling = 2.95f;
+                gYCoupling = 2.75f;
+            }
+
+            float Bx = bxScale / (cx * MathF.Max(0.4f, muX));
+            float By = byScale / (cy * MathF.Max(0.4f, muY));
 
             float xArg = Bx * w.SlipRatioRelaxed;
-            float mfX = MathF.Sin(Cx * MathF.Atan(xArg - Ex * (xArg - MathF.Atan(xArg))));
+            float mfX = MathF.Sin(cx * MathF.Atan(xArg - ex * (xArg - MathF.Atan(xArg))));
 
             float camberRad = w.DynamicCamberDeg * AetherMath.Deg2Rad;
             float camberSign = isLeft ? 1f : -1f;
             float camberRollScale = AetherMath.Clamp01(absVLong / 1.5f);
             float alphaEff = w.SlipAngleRelaxedRad + camberRad * camberSign * 0.045f * camberRollScale;
             float yArg = By * alphaEff;
-            float mfY = MathF.Sin(Cy * MathF.Atan(yArg - Ey * (yArg - MathF.Atan(yArg))));
+            float mfY = MathF.Sin(cy * MathF.Atan(yArg - ey * (yArg - MathF.Atan(yArg))));
 
-            // 7. Combined-Slip Friction Ellipse (holds firmly in normal corners, still rotates & skids when pushed hard)
-            float gX = MathF.Cos(0.95f * MathF.Atan(3.9f * MathF.Abs(w.SlipAngleRelaxedRad)));
-            float gY = MathF.Cos(0.98f * MathF.Atan(3.5f * MathF.Abs(w.SlipRatioRelaxed)));
-            gX = MathF.Max(0.64f, gX);
-            gY = MathF.Max(0.66f, gY);
+            // 7. Combined-Slip Friction Ellipse (holds firmly in trail-braking corners, progressive breakaway at the limit)
+            float gX = MathF.Cos(0.95f * MathF.Atan(gXCoupling * MathF.Abs(w.SlipAngleRelaxedRad)));
+            float gY = MathF.Cos(0.98f * MathF.Atan(gYCoupling * MathF.Abs(w.SlipRatioRelaxed)));
+            gX = MathF.Max(gXFloor, gX);
+            gY = MathF.Max(gYFloor, gY);
 
             float fx = fz * muX * mfX * gX;
             float fy = fz * muY * mfY * gY;
 
-            // Rolling resistance (asphalt + grass/gravel sinkage + under-inflation hysteresis drag)
+            // Rolling resistance (asphalt + speed-scaled grass/gravel sinkage drag + under-inflation hysteresis drag)
+            // Moderate at low speed so the car always pulls free (70-100 km/h on grass, 45-60 km/h on gravel),
+            // ramping up strongly at high speed so corner cutting is punished.
+            bool isOffTrackSurface = contact.Surface == SurfaceKind.Grass ||
+                                     contact.Surface == SurfaceKind.Gravel ||
+                                     contact.Surface == SurfaceKind.Astroturf;
+            float speedSinkageMult = 1f;
+            if (isOffTrackSurface)
+            {
+                float sinkBase = contact.Surface == SurfaceKind.Gravel ? 0.52f : (contact.Surface == SurfaceKind.Grass ? 0.45f : 0.65f);
+                float sinkSlope = contact.Surface == SurfaceKind.Gravel ? 0.145f : (contact.Surface == SurfaceKind.Grass ? 0.068f : 0.055f);
+                float dragScale = offTrackSpeedDragScale > 0.001f ? offTrackSpeedDragScale : 1f;
+                speedSinkageMult = (sinkBase + absVLong * sinkSlope) * dragScale;
+            }
             float underInflDrag = 1f + MathF.Max(0f, -pDeltaFromOpt) * 0.45f;
-            float crr = 0.0135f * contact.RollingDragScale * underInflDrag * (1f + puncture01 * 4.5f);
+            float crr = 0.0135f * contact.RollingDragScale * speedSinkageMult * underInflDrag * (1f + puncture01 * 4.5f);
             float rollingResN = fz * crr * MathF.Tanh(vLongMps * 0.8f);
             // Asymmetric spatial puddle displacement drag opposes rolling direction
             float waterDragSignedN = standingWaterDragN * MathF.Tanh(vLongMps * 0.5f);

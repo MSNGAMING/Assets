@@ -407,6 +407,11 @@ namespace Aether.Kernel
         public float BrakeDuctCooling01;      // 0 = closed (high brake-to-rim heating), 1 = fully open (max cooling)
         public float TirePeakSlipDeg;
         public KernelHandlingAssistMode HandlingAssist;
+        public float DefaultAssistStrength;         // Multiplier for F1GameBalanced (CodemastersEdge) yaw damping & counter-steer (1.0 default)
+        public float ForgivingAssistStrength;       // Multiplier for MobileForgiving yaw damping & counter-steer (1.0 default)
+        public float AbsTrailBrakeCorneringFactor;  // Tightens ABS longitudinal slip threshold as lateral slip rises during trail braking
+        public float TcOffTrackMinThrottleFloor;    // Prevents TC from choking engine torque to zero on Grass/Gravel/Astroturf
+        public float OffTrackSpeedDragScale;        // Speed-scaled off-track sinkage drag so high speed bleeds while standstill stays recoverable
 
         // Mass & Inertia (2026 FIA 768 kg dry minimum + driver)
         public float DryMassKg;
@@ -511,6 +516,11 @@ namespace Aether.Kernel
                 BrakeDuctCooling01 = 0.55f,
                 TirePeakSlipDeg = 6.5f,
                 HandlingAssist = KernelHandlingAssistMode.CodemastersEdge,
+                DefaultAssistStrength = 1.0f,
+                ForgivingAssistStrength = 1.0f,
+                AbsTrailBrakeCorneringFactor = 0.38f,
+                TcOffTrackMinThrottleFloor = 0.55f,
+                OffTrackSpeedDragScale = 1.0f,
 
                 DryMassKg = 768f,
                 CenterOfMassLocalM = new Vec3(0f, 0.255f, -0.04f),

@@ -338,6 +338,23 @@ namespace Aether.Driving
         private float todAmbientOffsetC;
         private float todBaseSolarLoad01 = 0.78f;
 
+        [Header("Drivability, Off-Track & Trail-Braking Tuning")]
+        [SerializeField, Range(0.35f, 0.85f)] private float grassGripMultiplier = 0.62f;
+        [SerializeField, Range(1.2f, 10.0f)] private float grassRollingDrag = 3.8f;
+        [SerializeField, Range(0.28f, 0.70f)] private float gravelGripMultiplier = 0.46f;
+        [SerializeField, Range(2.0f, 14.0f)] private float gravelRollingDrag = 6.8f;
+        [SerializeField, Range(0.45f, 0.90f)] private float astroturfGripMultiplier = 0.72f;
+        [SerializeField, Range(1.0f, 6.0f)] private float astroturfRollingDrag = 2.4f;
+        [SerializeField, Range(0.4f, 2.0f)] private float offTrackSpeedDragScale = 1.0f;
+        [SerializeField, Range(0.25f, 1.0f)] private float tcOffTrackMinThrottleFloor = 0.55f;
+        [SerializeField, Range(0f, 0.70f)] private float absTrailBrakeCorneringFactor = 0.38f;
+        [SerializeField, Range(0f, 2.0f)] private float defaultAssistStrength = 1.0f;
+        [SerializeField, Range(0f, 2.0f)] private float forgivingAssistStrength = 1.0f;
+        [SerializeField, Range(0.75f, 1.60f)] private float trailBrakeSkidThreshold = 1.05f;
+        [SerializeField, Range(9f, 22f)] private float trailBrakeSkidAngleDeg = 13.5f;
+        [SerializeField, Range(3f, 20f)] private float skidAudioSmoothRate = 9.5f;
+        private float smoothedSteerInput;
+
         private sealed class WheelVisualSlot
         {
             public Transform Visual;
@@ -401,6 +418,9 @@ namespace Aether.Driving
         public VehiclePhysicsProfile PhysicsProfile => physicsProfile;
         public int PhysicsSubSteps => physicsSubSteps;
         public HandlingPresetTier HandlingTier => activeHandlingTier;
+        public float TrailBrakeSkidThreshold => trailBrakeSkidThreshold;
+        public float TrailBrakeSkidAngleDeg => trailBrakeSkidAngleDeg;
+        public float SkidAudioSmoothRate => skidAudioSmoothRate;
         public bool AbsEnabled => absEnabled;
         public bool LaserScanMicroBumpsEnabled => enableLaserScanMicroBumps;
         public bool AutoActiveAeroEnabled => autoActiveAeroOnStraights;
@@ -945,6 +965,15 @@ namespace Aether.Driving
             if (driveInput != null)
                 driveInput.SetVehicleSpeedMps(body.linearVelocity.magnitude);
 
+            // Live Play Mode tuning sync (zero GC)
+            config.HandlingAssist = MapHandlingAssist(activeHandlingTier);
+            config.DefaultAssistStrength = defaultAssistStrength;
+            config.ForgivingAssistStrength = forgivingAssistStrength;
+            config.AbsTrailBrakeCorneringFactor = absTrailBrakeCorneringFactor;
+            config.TcOffTrackMinThrottleFloor = tcOffTrackMinThrottleFloor;
+            config.OffTrackSpeedDragScale = offTrackSpeedDragScale;
+            kernel.Config = config;
+
             SampleDriverInput(out DriverControlInput ctrl);
 
             // Guarantee >= 4 substeps even on mobile so stiff F1 springs/packers never destabilize at 100 Hz
@@ -1262,17 +1291,39 @@ namespace Aether.Driving
                 throttle = revThrot;
             }
 
+            float finalSteer = steer;
+            if (activeHandlingTier == HandlingPresetTier.HardcoreSim)
+            {
+                smoothedSteerInput = steer;
+            }
+            else
+            {
+                float speed01 = Mathf.Clamp01(smoothedSpeedKph / 260f);
+                bool isForgiving = activeHandlingTier == HandlingPresetTier.MobileForgiving;
+                float targetSteer = isForgiving
+                    ? Mathf.Sign(steer) * Mathf.Pow(Mathf.Abs(steer), 1.18f)
+                    : steer;
+                float steerRate = isForgiving
+                    ? Mathf.Lerp(11.5f, 6.5f, speed01)
+                    : Mathf.Lerp(16.0f, 9.5f, speed01);
+                // Return-to-center stays noticeably quicker than turn-in so corrections feel crisp
+                if (Mathf.Abs(targetSteer) < Mathf.Abs(smoothedSteerInput) || targetSteer * smoothedSteerInput < 0f)
+                    steerRate *= 1.45f;
+                smoothedSteerInput = Mathf.Lerp(smoothedSteerInput, targetSteer, 1f - Mathf.Exp(-steerRate * Time.fixedDeltaTime));
+                finalSteer = smoothedSteerInput;
+            }
+
             Throttle = throttle;
             Brake = brake;
-            Steering = steer;
+            Steering = finalSteer;
 
-            bool straightSafe = Mathf.Abs(steer) < 0.04f && brake < 0.02f;
+            bool straightSafe = Mathf.Abs(finalSteer) < 0.04f && brake < 0.02f;
             bool autoXMode = autoActiveAeroOnStraights && smoothedSpeedKph > 165f && straightSafe && throttle > 0.7f;
             bool xMode = autoXMode || (manualXMode && smoothedSpeedKph > 100f && straightSafe);
             if (!straightSafe && driveInput != null && manualXMode)
                 driveInput.ForceCloseActiveAero();
 
-            ctrl.SteeringNorm = steer;
+            ctrl.SteeringNorm = finalSteer;
             ctrl.Throttle01 = throttle;
             ctrl.Brake01 = brake;
             ctrl.UpshiftRequest = up && !prevUpshift;
@@ -1373,20 +1424,40 @@ namespace Aether.Driving
                     Vector3 avgNrm = (weightedNrm / totalW).normalized;
                     float bestDist = weightedDist / totalW;
                     SurfaceKind surf = ClassifySurface(primaryCol, out float grip, out float rollDrag, out TrackSurfaceType legacySurf);
+                    // Apply live Inspector overrides so Play Mode tweaks take effect immediately without rebuilding surface cache
+                    if (surf == SurfaceKind.Grass)
+                    {
+                        grip = grassGripMultiplier;
+                        rollDrag = grassRollingDrag;
+                    }
+                    else if (surf == SurfaceKind.Gravel)
+                    {
+                        grip = gravelGripMultiplier;
+                        rollDrag = gravelRollingDrag;
+                    }
+                    else if (surf == SurfaceKind.Astroturf)
+                    {
+                        grip = astroturfGripMultiplier;
+                        rollDrag = astroturfRollingDrag;
+                    }
+
                     float bumpM = enableLaserScanMicroBumps ? AetherCollisionKernel.SampleSurfaceMicroBumpM(ToKernel(avgPt), surf) : 0f;
                     if (AetherTrackSurfaceDatabase.Active != null &&
                         AetherTrackSurfaceDatabase.Active.TryQuerySurface(primaryCol, out float iniFric, out float iniDamp, out _, out float vibGain, out float vibLen))
                     {
-                        // Never let an imported surfaces.ini raise off-track grass/gravel/astro grip above our skid floor
                         if (surf == SurfaceKind.Grass || surf == SurfaceKind.Gravel || surf == SurfaceKind.Astroturf)
                         {
-                            grip = Mathf.Min(grip, iniFric);
-                            rollDrag = Mathf.Max(rollDrag, rollDrag + iniDamp * 14.0f);
+                            // Keep external surfaces.ini within recoverable anti-strand bounds so tracks never recreate a 6 km/h trap
+                            float minOffTrackGrip = surf == SurfaceKind.Gravel ? gravelGripMultiplier * 0.85f : (surf == SurfaceKind.Grass ? grassGripMultiplier * 0.88f : astroturfGripMultiplier * 0.90f);
+                            float maxOffTrackDamp = surf == SurfaceKind.Gravel ? 0.22f : (surf == SurfaceKind.Grass ? 0.14f : 0.10f);
+                            float clampedDamp = Mathf.Min(iniDamp, maxOffTrackDamp);
+                            grip = Mathf.Clamp(iniFric, minOffTrackGrip, grip);
+                            rollDrag += clampedDamp * (surf == SurfaceKind.Gravel ? 8.0f : 6.0f);
                         }
                         else
                         {
                             grip = iniFric;
-                            rollDrag += iniDamp * 8.0f;
+                            rollDrag += Mathf.Min(iniDamp, 0.12f) * 8.0f;
                         }
                         if (vibGain > 0.0001f)
                             bumpM += Mathf.Sin((avgPt.x + avgPt.z) * (6.283185f / vibLen)) * vibGain * 0.0035f;
@@ -2244,17 +2315,17 @@ namespace Aether.Driving
             if (AnyContainsToken(objName, tagName, parentName, physMatName, rendMatName,
                 "gravel", "sand", "trap"))
             {
-                grip = 0.24f; rollDrag = 21.0f; legacy = TrackSurfaceType.FrictionAsphaltGrass; return SurfaceKind.Gravel;
+                grip = 0.46f; rollDrag = 6.8f; legacy = TrackSurfaceType.FrictionAsphaltGrass; return SurfaceKind.Gravel;
             }
             if (AnyContainsToken(objName, tagName, parentName, physMatName, rendMatName,
                 "friction_asphalt", "friction asphalt", "grass", "verge", "meadow", "turf", "lawn"))
             {
-                grip = 0.30f; rollDrag = 13.5f; legacy = TrackSurfaceType.FrictionAsphaltGrass; return SurfaceKind.Grass;
+                grip = 0.62f; rollDrag = 3.8f; legacy = TrackSurfaceType.FrictionAsphaltGrass; return SurfaceKind.Grass;
             }
             if (AnyContainsToken(objName, tagName, parentName, physMatName, rendMatName,
                 "astro"))
             {
-                grip = 0.54f; rollDrag = 4.2f; legacy = TrackSurfaceType.FrictionAsphaltGrass; return SurfaceKind.Astroturf;
+                grip = 0.72f; rollDrag = 2.4f; legacy = TrackSurfaceType.FrictionAsphaltGrass; return SurfaceKind.Astroturf;
             }
             if (AnyContainsToken(objName, tagName, parentName, physMatName, rendMatName,
                 "kerb", "curb", "rumble"))

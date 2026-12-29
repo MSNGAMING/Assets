@@ -106,16 +106,22 @@ namespace Aether.Sim
                 }
 
                 WheelTelemetry wt = vehiclePhysics.GetWheelTelemetry(i);
-                bool isLockup = wt.SlipRatio < -brakeLockSlipThreshold;
-                bool isWheelspin = wt.SlipRatio > wheelspinSlipThreshold;
+                float slipAngleThreshDeg = Mathf.Max(lateralSlideDegThreshold, vehiclePhysics.TrailBrakeSkidAngleDeg);
+                float combinedThresh = vehiclePhysics.TrailBrakeSkidThreshold;
+                float longLockNorm = Mathf.Max(0f, -wt.SlipRatio) / Mathf.Max(0.10f, brakeLockSlipThreshold);
+                float longSpinNorm = Mathf.Max(0f, wt.SlipRatio) / Mathf.Max(0.14f, wheelspinSlipThreshold);
                 float absSlipDeg = Mathf.Abs(wt.SlipAngleDeg);
-                bool isLateralSlide = absSlipDeg > lateralSlideDegThreshold;
+                float latNorm = absSlipDeg / Mathf.Max(6f, slipAngleThreshDeg);
+                float combinedSlip = Mathf.Sqrt(Mathf.Max(longLockNorm, longSpinNorm) * Mathf.Max(longLockNorm, longSpinNorm) + latNorm * latNorm);
+
+                bool isLockup = wt.SlipRatio < -brakeLockSlipThreshold * 1.15f;
+                bool isWheelspin = wt.SlipRatio > wheelspinSlipThreshold * 1.05f;
                 bool isGrass = surface == TrackSurfaceType.FrictionAsphaltGrass;
 
-                float lockIntensity = isLockup ? Mathf.Clamp01((-wt.SlipRatio - brakeLockSlipThreshold) / 0.45f) : 0f;
-                float spinIntensity = isWheelspin ? Mathf.Clamp01((wt.SlipRatio - wheelspinSlipThreshold) / 0.50f) : 0f;
-                float latIntensity = isLateralSlide ? Mathf.Clamp01((absSlipDeg - lateralSlideDegThreshold) / 14f) : 0f;
-                float intensity = Mathf.Max(lockIntensity, Mathf.Max(spinIntensity, latIntensity));
+                float combinedIntensity = Mathf.InverseLerp(combinedThresh, combinedThresh + 0.85f, combinedSlip);
+                float lockIntensity = isLockup ? Mathf.Clamp01((-wt.SlipRatio - brakeLockSlipThreshold * 1.15f) / 0.45f) : 0f;
+                float spinIntensity = isWheelspin ? Mathf.Clamp01((wt.SlipRatio - wheelspinSlipThreshold * 1.05f) / 0.50f) : 0f;
+                float intensity = Mathf.Max(combinedIntensity, Mathf.Max(lockIntensity, spinIntensity));
 
                 if (enableTyreSmoke)
                 {
