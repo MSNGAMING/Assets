@@ -101,9 +101,19 @@ namespace Aether.EditorTools
                 foreach (Renderer r in carRoot.GetComponentsInChildren<Renderer>(true))
                 {
                     if (r == null || r is ParticleSystemRenderer || r is TrailRenderer) continue;
-                    string low = r.gameObject.name.ToLowerInvariant();
-                    bool expectedHidden = low.Contains("collider") || low.Contains("rim_blur") || low.Contains("_blur") ||
-                                          (hasCockpitHr && low == "cockpit_lr");
+                    bool expectedHidden = false;
+                    Transform anc = r.transform;
+                    while (anc != null && anc != carRoot)
+                    {
+                        string low = anc.name.Trim().ToLowerInvariant();
+                        if (low.Contains("collider") || low.Contains("rim_blur") || low.Contains("_blur") ||
+                            (hasCockpitHr && low.Contains("cockpit_lr")))
+                        {
+                            expectedHidden = true;
+                            break;
+                        }
+                        anc = anc.parent;
+                    }
 
                     if (!r.enabled && !expectedHidden)
                     {

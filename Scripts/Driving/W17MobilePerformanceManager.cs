@@ -181,7 +181,8 @@ namespace Aether.Driving
         {
             Camera cam = Camera.main;
             if (cam == null) return;
-            cam.layerCullSpherical = true;
+            if (GraphicsSettings.currentRenderPipeline == null)
+                cam.layerCullSpherical = true;
             float[] dists = cam.layerCullDistances;
             if (dists == null || dists.Length != 32) dists = new float[32];
             int foliageLayer = LayerMask.NameToLayer("Foliage");

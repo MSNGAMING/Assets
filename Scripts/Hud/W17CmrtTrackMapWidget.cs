@@ -65,6 +65,15 @@ namespace Aether.Hud
         private static readonly Vector2 DefaultMapUvMax = new Vector2(457f / 512f, 459f / 512f);
         private bool usingCustomTrackMap;
 
+        private static W17CmrtTrackMapWidget activeInstance;
+        private bool isDuplicateInstance;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            activeInstance = null;
+        }
+
         private GameObject canvasGo;
         private RectTransform mapContainerRect;
         private RectTransform playerDotRect;
@@ -79,12 +88,23 @@ namespace Aether.Hud
 
         private void Awake()
         {
+            if (activeInstance != null && activeInstance != this && activeInstance.gameObject.scene.IsValid())
+            {
+                isDuplicateInstance = true;
+                Debug.LogWarning($"[W17TrackMap] Duplicate W17CmrtTrackMapWidget detected on '{gameObject.name}' (active instance is on '{activeInstance.gameObject.name}'). Disabling duplicate to avoid double minimap canvas/texture allocation.");
+                enabled = false;
+                return;
+            }
+            activeInstance = this;
+
             if (vehiclePhysics == null)
                 vehiclePhysics = GetComponent<AetherVehiclePhysics>(); if (vehiclePhysics == null) vehiclePhysics = FindAnyObjectByType<AetherVehiclePhysics>();
         }
 
         private void Start()
         {
+            if (isDuplicateInstance) return;
+
             resolvedAcSignX = invertAcMapX ? -1f : 1f;
             resolvedAcSignZ = 1f;
             resolvedAcSwapXZ = swapXZ;
@@ -117,6 +137,9 @@ namespace Aether.Hud
 
         private void OnDestroy()
         {
+            if (activeInstance == this)
+                activeInstance = null;
+
             if (generatedMapSprite != null) Destroy(generatedMapSprite);
             if (generatedMapTex != null) Destroy(generatedMapTex);
             for (int i = 0; i < createdFallbackSprites.Count; i++)
