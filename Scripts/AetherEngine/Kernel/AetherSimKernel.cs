@@ -192,13 +192,15 @@ namespace Aether.Kernel
                 float vLong = Vec3.Dot(patchVelWorld, wFwd);
                 float vLat = Vec3.Dot(patchVelWorld, wRight);
 
-                // Step Phase 1+2 Brush+MF6.1 Tire Kernel (SIMD loadSens, pressureCrown, live rho cooling & asymmetric puddle drag)
+                // Step Phase 1+2 Brush+MF6.1 Tire Kernel (SIMD loadSens, pressureCrown, live rho cooling, tier-shaped slip & asymmetric puddle drag)
                 AetherTireKernel.StepCorner(
                     ref w, in c, in spec, baseR, vLong, vLat,
                     EnvConfig.AmbientTempC, isFront ? optHotF : optHotR, Config.BrakeDuctCooling01,
                     AetherSimd4.GetLane(loadSens4, i), AetherSimd4.GetLane(pressureCrown4, i),
                     EnvState.AirDensityRatio, AetherSimd4.GetLane(waterDrag4, i),
-                    isLeft, State.Damage.TyrePuncture01[i], dt);
+                    isLeft, State.Damage.TyrePuncture01[i], dt,
+                    Config.HandlingAssist,
+                    Config.OffTrackSpeedDragScale > 0.001f ? Config.OffTrackSpeedDragScale : 1f);
 
                 // Integrate Wheel Angular Velocity (Drive Torque - Road Reaction Torque - Brake Torque)
                 float roadReactionNm = w.ForceLongN * w.EffectiveRadiusM;
@@ -260,27 +262,33 @@ namespace Aether.Kernel
             if (Config.HandlingAssist != KernelHandlingAssistMode.SimRaw && speedMps > 7f)
             {
                 Vec3 wLocalAssist = q.InverseRotate(State.AngularVelWorld);
-                float assistGain = Config.HandlingAssist == KernelHandlingAssistMode.MobileForgiving ? 0.80f : 0.52f;
+                bool isForgiving = Config.HandlingAssist == KernelHandlingAssistMode.MobileForgiving;
+                float strength = isForgiving
+                    ? (Config.ForgivingAssistStrength >= 0.001f ? AetherMath.Clamp(Config.ForgivingAssistStrength, 0f, 2f) : 1f)
+                    : (Config.DefaultAssistStrength >= 0.001f ? AetherMath.Clamp(Config.DefaultAssistStrength, 0f, 2f) : 1f);
+                float assistGain = (isForgiving ? 0.92f : 0.56f) * strength;
                 float stabTorqueY = 0f;
 
-                // Balanced high-speed yaw-rate damping calms sudden snaps while preserving authentic turn-in & trail-brake slip
-                float speedStab01 = AetherMath.Clamp01((speedMps - 24f) / 52f);
-                stabTorqueY -= wLocalAssist.Y * speedStab01 * assistGain * Config.InertiaDiagonalKgM2.Y * 0.30f;
+                // Progressive yaw-rate damping calms snap rotation on turn-in/trail-braking while keeping Default playful
+                float speedStab01 = AetherMath.Clamp01((speedMps - (isForgiving ? 16f : 20f)) / 48f);
+                stabTorqueY -= wLocalAssist.Y * speedStab01 * assistGain * Config.InertiaDiagonalKgM2.Y * (isForgiving ? 0.42f : 0.34f);
 
                 float absYawDeg = MathF.Abs(State.YawSlipDeg);
-                float slipTriggerDeg = Config.VehicleClass == VehicleClassKind.Formula2026 ? 7.2f : 8.2f;
-                if (absYawDeg > slipTriggerDeg)
+                float slipTriggerDeg = isForgiving
+                    ? (Config.VehicleClass == VehicleClassKind.Formula2026 ? 5.6f : 6.6f)
+                    : (Config.VehicleClass == VehicleClassKind.Formula2026 ? 6.8f : 7.8f);
+                if (absYawDeg > slipTriggerDeg && assistGain > 0.001f)
                 {
-                    float excess01 = AetherMath.Clamp01((absYawDeg - slipTriggerDeg) / 11.5f);
+                    float excess01 = AetherMath.Clamp01((absYawDeg - slipTriggerDeg) / (isForgiving ? 9.5f : 11.5f));
                     // yawSign = direction of oversteer spin; damp outward spin velocity AND gently self-center large slides
                     float yawSign = State.YawSlipDeg > 0f ? -1f : 1f;
                     float outwardYawRate = wLocalAssist.Y * yawSign;
                     if (outwardYawRate > 0.02f)
-                        stabTorqueY -= yawSign * outwardYawRate * excess01 * assistGain * Config.InertiaDiagonalKgM2.Y * 2.45f;
-                    if (absYawDeg > slipTriggerDeg + 2.8f)
+                        stabTorqueY -= yawSign * outwardYawRate * excess01 * assistGain * Config.InertiaDiagonalKgM2.Y * 2.55f;
+                    if (absYawDeg > slipTriggerDeg + (isForgiving ? 2.0f : 2.8f))
                     {
-                        float restore01 = AetherMath.Clamp01((absYawDeg - (slipTriggerDeg + 2.8f)) / 13.0f);
-                        stabTorqueY -= yawSign * restore01 * assistGain * Config.InertiaDiagonalKgM2.Y * 1.05f;
+                        float restore01 = AetherMath.Clamp01((absYawDeg - (slipTriggerDeg + (isForgiving ? 2.0f : 2.8f))) / 12.0f);
+                        stabTorqueY -= yawSign * restore01 * assistGain * Config.InertiaDiagonalKgM2.Y * (isForgiving ? 1.30f : 1.05f);
                     }
                 }
                 totalTorqueWorld = totalTorqueWorld + q.Rotate(new Vec3(0f, stabTorqueY, 0f));

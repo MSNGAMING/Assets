@@ -62,11 +62,11 @@ namespace Aether.Pipeline
                 new AetherSurfacePhysicsRecord { Prefix = "CURB",     Friction = 0.92f, Damping = 0.00f, DirtAdditive = 0.00f, VibrationGain = 0.12f, VibrationLength = 0.22f, IsValidTrack = true,  IsPitlane = false },
                 new AetherSurfacePhysicsRecord { Prefix = "CONCRETE", Friction = 0.90f, Damping = 0.01f, DirtAdditive = 0.00f, VibrationGain = 0.02f, VibrationLength = 0.80f, IsValidTrack = false, IsPitlane = false },
                 new AetherSurfacePhysicsRecord { Prefix = "RUNOFF",   Friction = 0.86f, Damping = 0.02f, DirtAdditive = 0.05f, VibrationGain = 0.03f, VibrationLength = 0.80f, IsValidTrack = false, IsPitlane = false },
-                new AetherSurfacePhysicsRecord { Prefix = "ASTRO",    Friction = 0.54f, Damping = 0.08f, DirtAdditive = 0.15f, VibrationGain = 0.08f, VibrationLength = 0.40f, IsValidTrack = false, IsPitlane = false },
-                new AetherSurfacePhysicsRecord { Prefix = "GRASS",    Friction = 0.30f, Damping = 0.30f, DirtAdditive = 1.00f, VibrationGain = 0.22f, VibrationLength = 0.60f, IsValidTrack = false, IsPitlane = false },
-                new AetherSurfacePhysicsRecord { Prefix = "VERGE",    Friction = 0.36f, Damping = 0.22f, DirtAdditive = 0.90f, VibrationGain = 0.18f, VibrationLength = 0.60f, IsValidTrack = false, IsPitlane = false },
-                new AetherSurfacePhysicsRecord { Prefix = "GRAVEL",   Friction = 0.24f, Damping = 0.45f, DirtAdditive = 1.00f, VibrationGain = 0.28f, VibrationLength = 0.30f, IsValidTrack = false, IsPitlane = false },
-                new AetherSurfacePhysicsRecord { Prefix = "SAND",     Friction = 0.24f, Damping = 0.48f, DirtAdditive = 1.00f, VibrationGain = 0.24f, VibrationLength = 0.30f, IsValidTrack = false, IsPitlane = false }
+                new AetherSurfacePhysicsRecord { Prefix = "ASTRO",    Friction = 0.72f, Damping = 0.05f, DirtAdditive = 0.12f, VibrationGain = 0.08f, VibrationLength = 0.40f, IsValidTrack = false, IsPitlane = false },
+                new AetherSurfacePhysicsRecord { Prefix = "GRASS",    Friction = 0.62f, Damping = 0.08f, DirtAdditive = 0.80f, VibrationGain = 0.20f, VibrationLength = 0.60f, IsValidTrack = false, IsPitlane = false },
+                new AetherSurfacePhysicsRecord { Prefix = "VERGE",    Friction = 0.65f, Damping = 0.06f, DirtAdditive = 0.70f, VibrationGain = 0.16f, VibrationLength = 0.60f, IsValidTrack = false, IsPitlane = false },
+                new AetherSurfacePhysicsRecord { Prefix = "GRAVEL",   Friction = 0.46f, Damping = 0.16f, DirtAdditive = 0.90f, VibrationGain = 0.26f, VibrationLength = 0.30f, IsValidTrack = false, IsPitlane = false },
+                new AetherSurfacePhysicsRecord { Prefix = "SAND",     Friction = 0.44f, Damping = 0.18f, DirtAdditive = 0.90f, VibrationGain = 0.24f, VibrationLength = 0.30f, IsValidTrack = false, IsPitlane = false }
             };
         }
 

@@ -128,6 +128,11 @@ namespace Aether.Kernel
                 OptimalHotPressureBar = 1.85f,                 // ACC Pirelli DHE 26.8 PSI sweet spot
                 TirePeakSlipDeg = 8.6f,                        // Communicable GT3 sidewall slip peak
                 HandlingAssist = KernelHandlingAssistMode.CodemastersEdge,
+                DefaultAssistStrength = 1.0f,
+                ForgivingAssistStrength = 1.0f,
+                AbsTrailBrakeCorneringFactor = 0.38f,
+                TcOffTrackMinThrottleFloor = 0.55f,
+                OffTrackSpeedDragScale = 1.0f,
 
                 DryMassKg = dryMassKg,
                 CenterOfMassLocalM = comLocal,

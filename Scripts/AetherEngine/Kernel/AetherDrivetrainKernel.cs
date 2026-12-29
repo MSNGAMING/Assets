@@ -122,8 +122,18 @@ namespace Aether.Kernel
                     reverseLimitBrakeNm = AetherMath.Clamp((speedKph - 40.0f) * 320f, 0f, 1800f);
             }
 
+            bool rlOffTrack = state.Wheels.RL.ContactSurface == SurfaceKind.Grass ||
+                              state.Wheels.RL.ContactSurface == SurfaceKind.Gravel ||
+                              state.Wheels.RL.ContactSurface == SurfaceKind.Astroturf;
+            bool rrOffTrack = state.Wheels.RR.ContactSurface == SurfaceKind.Grass ||
+                              state.Wheels.RR.ContactSurface == SurfaceKind.Gravel ||
+                              state.Wheels.RR.ContactSurface == SurfaceKind.Astroturf;
+            bool rearOffTrack = rlOffTrack || rrOffTrack;
+            bool rearOnGravel = state.Wheels.RL.ContactSurface == SurfaceKind.Gravel || state.Wheels.RR.ContactSurface == SurfaceKind.Gravel;
+
             // 2D Friction-Circle Traction Control (Codemasters F1 25 / Real F1 ECU):
-            // Combines rear longitudinal wheelspin AND rear lateral slip/yaw so corner-exit power stays planted on the edge!
+            // Combines rear longitudinal wheelspin AND rear lateral slip/yaw so corner-exit power stays planted on the edge,
+            // while enforcing a minimum torque floor off-track so low-grip grass/gravel NEVER chokes the car to 6 km/h!
             float tcCut = 0f;
             if (input.TcMode != TcModeKind.Off && state.Gear >= 1 && effectiveThrottle > 0.05f)
             {
@@ -135,22 +145,37 @@ namespace Aether.Kernel
                 float latUsage01 = AetherMath.Clamp01(MathF.Max(maxRearLatDeg, absYawDeg) / 7.5f);
 
                 float baseLongThresh = input.TcMode == TcModeKind.High ? 0.064f : (input.TcMode == TcModeKind.Medium ? 0.084f : 0.135f);
+                if (rearOffTrack)
+                    baseLongThresh += rearOnGravel ? 0.14f : 0.10f; // Allow controlled wheelspin to pull free off-track
+
                 // Tighten allowable wheelspin smoothly as lateral cornering G rises (friction-circle protection)
-                float dynLongThresh = baseLongThresh * (1f - latUsage01 * 0.52f);
+                float dynLongThresh = baseLongThresh * (1f - latUsage01 * (rearOffTrack ? 0.25f : 0.52f));
 
                 float longCut = maxRearSlip > dynLongThresh
-                    ? AetherMath.Clamp01((maxRearSlip - dynLongThresh) / 0.065f)
+                    ? AetherMath.Clamp01((maxRearSlip - dynLongThresh) / (rearOffTrack ? 0.14f : 0.065f))
                     : 0f;
                 // Progressive corner-exit yaw guard (lets power-oversteer rotate cleanly up to 5.8 deg in TC:MED!)
                 float yawTriggerDeg = input.TcMode == TcModeKind.High ? 4.6f : (input.TcMode == TcModeKind.Medium ? 5.8f : 10.5f);
                 float yawCutGain = input.TcMode == TcModeKind.High ? 0.84f : (input.TcMode == TcModeKind.Medium ? 0.62f : 0.28f);
+                if (rearOffTrack) yawCutGain *= 0.40f;
                 float yawExitCut = (absYawDeg > yawTriggerDeg && speedKph > 30f)
                     ? AetherMath.Clamp01((absYawDeg - yawTriggerDeg) / 7.5f) * yawCutGain
                     : 0f;
 
                 tcCut = MathF.Max(longCut, yawExitCut);
                 float maxCutStrength = input.TcMode == TcModeKind.High ? 0.96f : 0.90f;
-                effectiveThrottle *= (1f - tcCut * maxCutStrength);
+                float tcScale = 1f - tcCut * maxCutStrength;
+                if (rearOffTrack)
+                {
+                    float minFloor = cfg.TcOffTrackMinThrottleFloor > 0.01f
+                        ? AetherMath.Clamp(cfg.TcOffTrackMinThrottleFloor, 0.25f, 1.0f)
+                        : 0.55f;
+                    // Gravel requires slightly higher minimum wheel drive to overcome deeper sinkage drag
+                    if (rearOnGravel)
+                        minFloor = MathF.Max(minFloor, 0.62f);
+                    tcScale = MathF.Max(tcScale, minFloor);
+                }
+                effectiveThrottle *= tcScale;
             }
             state.TcIntervention01 = AetherMath.ExpSmooth(state.TcIntervention01, tcCut, 28f, dt);
 
@@ -328,21 +353,31 @@ namespace Aether.Kernel
                 reqBrake *= brakeThermalEff;
                 if (input.AbsEnabled && input.Brake01 > 0.08f && speedKph > 8f)
                 {
-                    float slip = state.Wheels[i].SlipRatioRaw;
-                    // Motorsport ABS allows realistic threshold slip (~8.5-9.5%) so trail-braking stays controlled and catchable
-                    float absSlipThresh = isFront ? (isGt3 ? -0.090f : -0.095f) : -0.085f;
-                    float absWindow = isFront ? 0.065f : 0.060f;
+                    float slip = MathF.Min(state.Wheels[i].SlipRatioRaw, state.Wheels[i].SlipRatioRelaxed);
+                    float absSlipAngleDeg = MathF.Abs(state.Wheels[i].SlipAngleRelaxedRad) * AetherMath.Rad2Deg;
+                    float latLoadFrac = AetherMath.Clamp01((absSlipAngleDeg - 2.5f) / 10.0f);
+                    float cornerFactor = cfg.AbsTrailBrakeCorneringFactor >= 0f
+                        ? AetherMath.Clamp(cfg.AbsTrailBrakeCorneringFactor, 0f, 0.70f)
+                        : 0.38f;
+
+                    // Cornering-aware progressive motorsport ABS:
+                    // Allows full straight-line threshold braking (~9.0-9.5% slip) and smoothly tightens
+                    // threshold slip as lateral cornering load rises so trail braking preserves steering bite!
+                    float baseAbsSlipThresh = isFront ? (isGt3 ? -0.090f : -0.095f) : -0.085f;
+                    float absSlipThresh = baseAbsSlipThresh * (1f - latLoadFrac * cornerFactor);
+                    float absWindow = isFront ? 0.070f : 0.064f;
                     if (slip < absSlipThresh)
                     {
                         float cut = AetherMath.Clamp01((-slip + absSlipThresh) / absWindow);
-                        reqBrake *= (1f - cut * 0.92f);
+                        reqBrake *= (1f - cut * 0.90f);
                         if (cut > absMax) absMax = cut;
                     }
-                    // Also cap braking torque to 1.05x the wheel's live traction limit so sudden bumps never snap-lock a wheel
+                    // Also cap braking torque to the wheel's live combined-slip traction budget so bumps/curbs never snap-lock
                     float wheelLoad = state.Wheels[i].NormalLoadN;
                     if (wheelLoad > 50f)
                     {
-                        float maxGripTorqueNm = wheelLoad * (isFront ? 2.45f : 2.15f) * state.Wheels[i].EffectiveRadiusM;
+                        float latBudgetScale = 1f - latLoadFrac * (cornerFactor * 0.55f);
+                        float maxGripTorqueNm = wheelLoad * (isFront ? 2.40f : 2.08f) * latBudgetScale * state.Wheels[i].EffectiveRadiusM;
                         if (reqBrake > maxGripTorqueNm)
                             reqBrake = maxGripTorqueNm;
                     }

@@ -60,6 +60,11 @@ namespace Aether.Sim
         [SerializeField, Range(0f, 0.8f)] private float mgukInverterVolume = 0.20f;
         [SerializeField, Range(0f, 0.8f)] private float gearboxWhineVolume = 0.16f;
 
+        [Header("Trail-Braking Skid Audio Fallback (Auto-synced from AetherVehiclePhysics)")]
+        [SerializeField, Range(0.75f, 1.60f)] private float fallbackSkidCombinedThreshold = 1.05f;
+        [SerializeField, Range(9f, 22f)] private float fallbackSkidAngleDeg = 13.5f;
+        [SerializeField, Range(3f, 20f)] private float fallbackSkidSmoothRate = 9.5f;
+
         private FmodTriggerRegion[] onRegions;
         private FmodTriggerRegion[] offRegions;
         private AudioSource turboSource;
@@ -85,6 +90,7 @@ namespace Aether.Sim
         private float smoothedLoad;
         private float smoothedRpm;
         private float smoothedSkid;
+        private float smoothedSkidPitch = 0.86f;
         private int lastGear = 1;
         private float lastThrottle;
         private AetherLoadedAudioPack loadedAetherPack;
@@ -384,28 +390,47 @@ namespace Aether.Sim
             lastThrottle = snap.Throttle;
 
             // 5. Tyre Skid / Lockup + Rolling Hum + High-Speed Aero Wind + Kerb/Grass Bodywork
-            float maxSlip = 0f;
+            float skidCombinedThresh = vehiclePhysics != null ? vehiclePhysics.TrailBrakeSkidThreshold : fallbackSkidCombinedThreshold;
+            float skidAngleThreshDeg = vehiclePhysics != null ? vehiclePhysics.TrailBrakeSkidAngleDeg : fallbackSkidAngleDeg;
+            float skidSmoothRate = vehiclePhysics != null ? vehiclePhysics.SkidAudioSmoothRate : fallbackSkidSmoothRate;
+
+            float maxCombinedSlip = 0f;
             bool anyGrounded = false;
             for (int i = 0; i < 4; i++)
             {
                 WheelTelemetry wt = vehiclePhysics.GetWheelTelemetry(i);
                 if (!wt.Grounded) continue;
                 anyGrounded = true;
-                float slip = Mathf.Max(Mathf.Abs(wt.SlipRatio) * 1.45f, Mathf.Abs(wt.SlipAngleDeg) / 13.5f);
-                if (slip > maxSlip) maxSlip = slip;
+
+                // Never play high-pitched asphalt rubber screech on grass/gravel/astroturf
+                TrackSurfaceType surf = vehiclePhysics.GetWheelSurfaceType(i);
+                if (surf == TrackSurfaceType.FrictionAsphaltGrass) continue;
+
+                // Combined friction-circle slip norm:
+                // Normal trail braking (e.g. -0.08 slip ratio & 7-9 deg slip angle) stays well below threshold (~0.70-0.82),
+                // while genuine wheel lockup (slip ratio > 0.22-0.25) or excessive drift/slide (> 13.5 deg) crosses 1.05 smoothly.
+                float longNorm = Mathf.Abs(wt.SlipRatio) / 0.22f;
+                float latNorm = Mathf.Abs(wt.SlipAngleDeg) / Mathf.Max(6f, skidAngleThreshDeg);
+                float combined = Mathf.Sqrt(longNorm * longNorm + latNorm * latNorm);
+                if (combined > maxCombinedSlip) maxCombinedSlip = combined;
             }
 
             float targetSkid = anyGrounded
-                ? Mathf.InverseLerp(0.55f, 1.30f, maxSlip) * Mathf.Clamp01(snap.SpeedKph / 25f)
+                ? Mathf.InverseLerp(skidCombinedThresh, skidCombinedThresh + 0.85f, maxCombinedSlip) * Mathf.Clamp01(snap.SpeedKph / 28f)
                 : 0f;
-            smoothedSkid = Mathf.Lerp(smoothedSkid, targetSkid, 1f - Mathf.Exp(-16f * dt));
+            float skidBlend = 1f - Mathf.Exp(-skidSmoothRate * dt);
+            smoothedSkid = Mathf.Lerp(smoothedSkid, targetSkid, skidBlend);
+            if (smoothedSkid < 0.004f && targetSkid <= 0.001f) smoothedSkid = 0f;
+
+            float targetSkidPitch = Mathf.Lerp(0.86f, 1.20f, smoothedSkid);
+            smoothedSkidPitch = Mathf.Lerp(smoothedSkidPitch, targetSkidPitch, skidBlend);
 
             if (skidSource != null)
             {
                 SetLoopSourceState(
                     skidSource,
                     smoothedSkid * tyreSkidVolume * masterVolume,
-                    Mathf.Lerp(0.85f, 1.22f, smoothedSkid));
+                    smoothedSkidPitch);
             }
 
             if (rollingSource != null)

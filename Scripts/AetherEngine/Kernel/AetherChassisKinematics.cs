@@ -116,11 +116,15 @@ namespace Aether.Kernel
             if (cfg.HandlingAssist != KernelHandlingAssistMode.SimRaw && speedMps > 9.5f)
             {
                 float absYaw = MathF.Abs(state.YawSlipDeg);
-                float csTriggerDeg = cfg.HandlingAssist == KernelHandlingAssistMode.MobileForgiving ? 4.2f : 5.8f;
-                if (absYaw > csTriggerDeg)
+                bool isForgiving = cfg.HandlingAssist == KernelHandlingAssistMode.MobileForgiving;
+                float strength = isForgiving
+                    ? (cfg.ForgivingAssistStrength >= 0.001f ? AetherMath.Clamp(cfg.ForgivingAssistStrength, 0f, 2f) : 1f)
+                    : (cfg.DefaultAssistStrength >= 0.001f ? AetherMath.Clamp(cfg.DefaultAssistStrength, 0f, 2f) : 1f);
+                float csTriggerDeg = isForgiving ? 3.8f : 5.4f;
+                if (absYaw > csTriggerDeg && strength > 0.001f)
                 {
-                    float csGain = cfg.HandlingAssist == KernelHandlingAssistMode.MobileForgiving ? 0.58f : 0.40f;
-                    float csCap = cfg.HandlingAssist == KernelHandlingAssistMode.MobileForgiving ? 8.0f : 6.5f;
+                    float csGain = (isForgiving ? 0.72f : 0.44f) * strength;
+                    float csCap = (isForgiving ? 10.5f : 7.0f) * MathF.Min(1.4f, 0.5f + 0.5f * strength);
                     // Positive YawSlipDeg (tail sliding left, velocity pointing right) -> counter-steer right (+)
                     float excessDeg = absYaw - csTriggerDeg;
                     targetCsDeg = AetherMath.Clamp(MathF.Sign(state.YawSlipDeg) * excessDeg * csGain, -csCap, csCap);
