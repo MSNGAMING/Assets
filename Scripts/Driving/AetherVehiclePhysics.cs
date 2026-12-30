@@ -1213,7 +1213,7 @@ namespace Aether.Driving
                     _ => "BAL"
                 };
                 driveInput.SetCockpitButtonVisualState(
-                    kernel.State.ActiveAeroBlend > 0.1f || driveInput.ActiveAeroRequested,
+                    kernel.State.ActiveAeroBlend01 > 0.1f || driveInput.ActiveAeroRequested,
                     driveInput.ManualOverrideRequested || kernel.State.ManualOverrideActive,
                     pitLimiterActive,
                     tcShort,
