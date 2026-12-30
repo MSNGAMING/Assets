@@ -338,60 +338,65 @@ namespace Aether.Driving
             if (brakePedalButton != null && brakeArea == null)
                 brakeArea = brakePedalButton.GetComponent<RectTransform>();
 
-            // Auto-resolve all 6 top-left cockpit buttons so dynamic car spawns or lost Inspector refs never break them
-            if (activeAeroButtonArea == null)
-                activeAeroButtonArea = FindRectByNames("Btn_ActiveAero", "ActiveAeroButton", "X_AERO", "AeroButton");
-            if (manualOverrideButtonArea == null)
-                manualOverrideButtonArea = FindRectByNames("Btn_ManualOverride", "ManualOverrideButton", "OvertakeButton", "Btn_Overtake");
-            if (tractionControlButtonArea == null)
-                tractionControlButtonArea = FindRectByNames("Btn_TC", "TCButton", "TractionControlButton");
-            if (ersModeButtonArea == null)
-                ersModeButtonArea = FindRectByNames("Btn_ERS", "ERSButton", "ErsButton");
-            if (pitLimiterButtonArea == null)
-                pitLimiterButtonArea = FindRectByNames("Btn_Pit", "PitButton", "PitLimiterButton");
-            if (calibrateTiltButtonArea == null)
-                calibrateTiltButtonArea = FindRectByNames("Btn_CalibrateTilt", "CalibrateTiltButton", "CalTiltButton");
+            // Left-side cockpit touch buttons were removed to keep the top-left HUD clean around the Pause icon.
+            // Auto-hide any legacy instances still saved inside existing scenes and clear their refs.
+            HideLegacyCockpitButtons();
+        }
 
-            if (!hasWarnedMissingBtn &&
-                activeAeroButtonArea == null && manualOverrideButtonArea == null &&
-                tractionControlButtonArea == null && ersModeButtonArea == null &&
-                pitLimiterButtonArea == null && calibrateTiltButtonArea == null)
+        private void HideLegacyCockpitButtons()
+        {
+            HideIfPresent(activeAeroButtonArea);
+            HideIfPresent(manualOverrideButtonArea);
+            HideIfPresent(tractionControlButtonArea);
+            HideIfPresent(ersModeButtonArea);
+            HideIfPresent(pitLimiterButtonArea);
+            HideIfPresent(calibrateTiltButtonArea);
+
+            activeAeroButtonArea = null;
+            manualOverrideButtonArea = null;
+            tractionControlButtonArea = null;
+            ersModeButtonArea = null;
+            pitLimiterButtonArea = null;
+            calibrateTiltButtonArea = null;
+
+            string[] legacyNames =
             {
-                hasWarnedMissingBtn = true;
+                "Btn_ActiveAero", "ActiveAeroButton", "X_AERO", "AeroButton",
+                "Btn_ManualOverride", "ManualOverrideButton", "OvertakeButton", "Btn_Overtake",
+                "Btn_TC", "TCButton", "TractionControlButton",
+                "Btn_ERS", "ERSButton", "ErsButton",
+                "Btn_Pit", "PitButton", "PitLimiterButton",
+                "Btn_CalibrateTilt", "CalibrateTiltButton", "CalTiltButton"
+            };
+
+            RectTransform[] allRects = FindObjectsByType<RectTransform>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            for (int i = 0; i < allRects.Length; i++)
+            {
+                RectTransform rt = allRects[i];
+                if (rt == null || !rt.gameObject.activeSelf) continue;
+                string n = rt.name;
+                for (int k = 0; k < legacyNames.Length; k++)
+                {
+                    if (string.Equals(n, legacyNames[k], StringComparison.OrdinalIgnoreCase))
+                    {
+                        rt.gameObject.SetActive(false);
+                        break;
+                    }
+                }
             }
+        }
+
+        private static void HideIfPresent(RectTransform rt)
+        {
+            if (rt != null && rt.gameObject.activeSelf)
+                rt.gameObject.SetActive(false);
         }
 
         private void CacheCockpitButtonVisuals()
         {
-            BindCockpitButtonVisual(activeAeroButtonArea, ref aeroBtnImg, ref aeroBtnTxt, ref aeroBaseCol);
-            Text unusedOvrTxt = null;
-            BindCockpitButtonVisual(manualOverrideButtonArea, ref overrideBtnImg, ref unusedOvrTxt, ref overrideBaseCol);
-            BindCockpitButtonVisual(tractionControlButtonArea, ref tcBtnImg, ref tcBtnTxt, ref tcBaseCol);
-            BindCockpitButtonVisual(ersModeButtonArea, ref ersBtnImg, ref ersBtnTxt, ref ersBaseCol);
-            BindCockpitButtonVisual(pitLimiterButtonArea, ref pitBtnImg, ref pitBtnTxt, ref pitBaseCol);
-            Text unusedCalTxt = null;
-            BindCockpitButtonVisual(calibrateTiltButtonArea, ref calBtnImg, ref unusedCalTxt, ref calBaseCol);
+            aeroBtnImg = null; overrideBtnImg = null; tcBtnImg = null; ersBtnImg = null; pitBtnImg = null; calBtnImg = null;
+            aeroBtnTxt = null; tcBtnTxt = null; ersBtnTxt = null; pitBtnTxt = null;
             lastVisualBtnHash = int.MinValue;
-        }
-
-        private static void BindCockpitButtonVisual(RectTransform rt, ref Image img, ref Text txt, ref Color baseCol)
-        {
-            if (rt == null)
-            {
-                img = null;
-                txt = null;
-                return;
-            }
-            EnsurePedalRaycastable(null, rt);
-            Image foundImg = rt.GetComponent<Image>();
-            if (foundImg != null && foundImg != img)
-            {
-                img = foundImg;
-                baseCol = foundImg.color;
-                img.raycastTarget = true;
-            }
-            txt = rt.GetComponentInChildren<Text>(true);
-            if (txt != null) txt.raycastTarget = false;
         }
 
         private static RectTransform FindRectByNames(params string[] names)

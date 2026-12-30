@@ -365,16 +365,24 @@ namespace Aether.Driving
             safeRt.anchorMin = new Vector2(sa.x / sw, sa.y / sh);
             safeRt.anchorMax = new Vector2((sa.x + sa.width) / sw, (sa.y + sa.height) / sh);
 
-            // 1. Minimalist Top-Center-Right Pause Button (clear of both CMRT_Sectors and top-left cockpit buttons)
-            GameObject pOuter = CreateBox(safeRoot.transform, "PauseButton", new Vector2(0.615f, 0.925f), new Vector2(0.705f, 0.978f), ColBorder);
+            // 1. Minimalist Top-Left Icon-Only Pause Button (58x58 square, 28px safe-area inset, clear above track map)
+            GameObject pOuter = CreateBox(safeRoot.transform, "PauseButton", new Vector2(0f, 1f), new Vector2(0f, 1f), ColBorder);
+            RectTransform pOuterRt = pOuter.GetComponent<RectTransform>();
+            pOuterRt.pivot = new Vector2(0f, 1f);
+            pOuterRt.anchoredPosition = new Vector2(28f, -24f);
+            pOuterRt.sizeDelta = new Vector2(58f, 58f);
             pauseBtnGo = pOuter;
+
             GameObject pInner = CreateBox(pOuter.transform, "Inner", Vector2.zero, Vector2.one, new Color(0.06f, 0.08f, 0.10f, 0.88f));
             RectTransform prt = pInner.GetComponent<RectTransform>();
             prt.offsetMin = new Vector2(1f, 1f); prt.offsetMax = new Vector2(-1f, -1f);
             Button pBtn = pInner.AddComponent<Button>();
             pBtn.targetGraphic = pInner.GetComponent<Image>();
             pBtn.onClick.AddListener(() => SetPaused(true));
-            CreateText(pInner.transform, "L", "||  PAUSE", boldFont, 16, ColText, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one);
+
+            // Two crisp vertical pause bars (no text)
+            CreateBox(pInner.transform, "PauseBar_L", new Vector2(0.30f, 0.25f), new Vector2(0.44f, 0.75f), ColText).GetComponent<Image>().raycastTarget = false;
+            CreateBox(pInner.transform, "PauseBar_R", new Vector2(0.56f, 0.25f), new Vector2(0.70f, 0.75f), ColText).GetComponent<Image>().raycastTarget = false;
 
             // 2. Clean 2-Column Pause Overlay (fullscreen dim backdrop on canvasGo, interactive panels inside safeRoot)
             pauseMenuRoot = CreateBox(canvasGo.transform, "PauseOverlay", Vector2.zero, Vector2.one, ColOverlay);
@@ -470,7 +478,11 @@ namespace Aether.Driving
                     if (hapticsController != null) hapticsController.HapticsEnabled = next;
                     else { PlayerPrefs.SetInt(W17MobileHapticsController.PrefsKeyHapticsEnabled, next ? 1 : 0); PlayerPrefs.Save(); }
                     RefreshLabelsAndTelemetry();
-                }), t => simpleHapticsBtnLabel = t);
+                }), t => simpleHapticsBtnLabel = t,
+                ("CAL TILT", () =>
+                {
+                    if (mobileInput != null) mobileInput.CalibrateSteering();
+                }), null);
 
             AddScrollSectionTitle(cSimple, "STEERING FEEL");
             AddScrollSlider(cSimple, "STEERING SENSITIVITY (Higher = sharper tilt turn-in)", 0.50f, 1.80f, () => workingSetup.tiltSensitivity, v => $"{v:F2}x", v => workingSetup.tiltSensitivity = v);

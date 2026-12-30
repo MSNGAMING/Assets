@@ -749,44 +749,7 @@ namespace Aether.EditorTools
 
             input.AssignPedalButtons(accelPedal, brakePedal, useProgressiveSlide: false);
 
-            // Compact 2026 F1 Cockpit Buttons along top-left (created only if missing; existing user positions preserved!)
-            RectTransform aeroBtn = EnsureTouchButton(
-                touchRoot, "Btn_ActiveAero", "X-AERO",
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(36f, -26f), new Vector2(104f, 44f),
-                new Color(0f, 0.85f, 0.45f, 0.32f));
-
-            RectTransform momBtn = EnsureTouchButton(
-                touchRoot, "Btn_ManualOverride", "OVERTAKE",
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(148f, -26f), new Vector2(114f, 44f),
-                new Color(0.75f, 0.18f, 0.90f, 0.32f));
-
-            RectTransform tcBtn = EnsureTouchButton(
-                touchRoot, "Btn_TC", "TC",
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(270f, -26f), new Vector2(72f, 44f),
-                new Color(0.95f, 0.75f, 0.10f, 0.28f));
-
-            RectTransform ersBtn = EnsureTouchButton(
-                touchRoot, "Btn_ERS", "ERS",
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(350f, -26f), new Vector2(72f, 44f),
-                new Color(0.10f, 0.58f, 0.96f, 0.28f));
-
-            RectTransform pitBtn = EnsureTouchButton(
-                touchRoot, "Btn_Pit", "PIT",
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(430f, -26f), new Vector2(72f, 44f),
-                new Color(0.35f, 0.35f, 0.35f, 0.32f));
-
-            RectTransform calBtn = EnsureTouchButton(
-                touchRoot, "Btn_CalibrateTilt", "CAL TILT",
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(510f, -26f), new Vector2(104f, 44f),
-                new Color(0.25f, 0.25f, 0.25f, 0.35f));
-
-            input.AssignTouchControls(throttleRect, brakeRect, aeroBtn, momBtn, tcBtn, ersBtn, pitBtn, calBtn);
+            input.AssignTouchControls(throttleRect, brakeRect);
             return summary;
         }
 
