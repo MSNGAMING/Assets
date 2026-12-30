@@ -111,6 +111,88 @@ namespace Aether.Kernel
         }
 
         /// <summary>
+        /// Builds a closed-loop spline from Assetto Corsa AI spline data with per-node left/right
+        /// track half-widths and road camber/banking radians, then runs the physics speed solver once.
+        /// </summary>
+        public void BuildFromAcSpline(
+            Vec3[] centerPoints,
+            float[] leftWidthsM,
+            float[] rightWidthsM,
+            float[] bankingRad,
+            float maxLateralG = 3.8f,
+            float maxBrakingG = 4.2f,
+            float maxAccelG = 1.45f,
+            float topSpeedMps = 94f)
+        {
+            if (centerPoints == null || centerPoints.Length < 4)
+            {
+                nodes = Array.Empty<AetherSplineNode>();
+                totalLengthM = 0f;
+                return;
+            }
+
+            int n = centerPoints.Length;
+            nodes = new AetherSplineNode[n];
+
+            // 1. Arc-length, tangents, per-node track widths, and banking
+            float accumDist = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                Vec3 prev = centerPoints[(i - 1 + n) % n];
+                Vec3 curr = centerPoints[i];
+                Vec3 next = centerPoints[(i + 1) % n];
+
+                if (i > 0)
+                    accumDist += Vec3.Distance(prev, curr);
+
+                Vec3 tan = (next - prev).Normalized;
+                if (tan.SqrMagnitude < 1e-6f) tan = new Vec3(0f, 0f, 1f);
+                Vec3 right = Vec3.Cross(new Vec3(0f, 1f, 0f), tan).Normalized;
+
+                float lw = (leftWidthsM != null && i < leftWidthsM.Length && float.IsFinite(leftWidthsM[i]) && leftWidthsM[i] > 0.5f)
+                    ? AetherMath.Clamp(leftWidthsM[i], 0.5f, 80f)
+                    : 6.5f;
+                float rw = (rightWidthsM != null && i < rightWidthsM.Length && float.IsFinite(rightWidthsM[i]) && rightWidthsM[i] > 0.5f)
+                    ? AetherMath.Clamp(rightWidthsM[i], 0.5f, 80f)
+                    : 6.5f;
+                float bank = (bankingRad != null && i < bankingRad.Length && float.IsFinite(bankingRad[i]))
+                    ? AetherMath.Clamp(bankingRad[i], -0.7f, 0.7f)
+                    : 0f;
+
+                nodes[i] = new AetherSplineNode
+                {
+                    Position = curr,
+                    Tangent = tan,
+                    Right = right,
+                    DistanceM = accumDist,
+                    HalfWidthLeftM = lw,
+                    HalfWidthRightM = rw,
+                    BankingRad = bank,
+                    TargetSpeedMps = topSpeedMps
+                };
+            }
+            totalLengthM = accumDist + Vec3.Distance(centerPoints[n - 1], centerPoints[0]);
+
+            // 2. Signed horizontal curvature kappa = dTheta / ds
+            for (int i = 0; i < n; i++)
+            {
+                int iPrev = (i - 1 + n) % n;
+                int iNext = (i + 1) % n;
+                Vec3 t0 = nodes[iPrev].Tangent;
+                Vec3 t1 = nodes[iNext].Tangent;
+                float crossY = t0.Z * t1.X - t0.X * t1.Z;
+                float dotXZ = AetherMath.Clamp(t0.X * t1.X + t0.Z * t1.Z, -1f, 1f);
+                float dTheta = (float)Math.Atan2(crossY, dotXZ);
+
+                float ds = Vec3.Distance(nodes[iPrev].Position, nodes[i].Position) +
+                           Vec3.Distance(nodes[i].Position, nodes[iNext].Position);
+                nodes[i].CurvatureRadPerM = ds > 0.25f ? dTheta / ds : 0f;
+            }
+
+            SolveSpeedProfile(maxLateralG, maxBrakingG, maxAccelG, topSpeedMps);
+        }
+
+        /// <summary>
         /// Forward-backward physics lap-time solver:
         /// 1. Grip ceiling: v_max = sqrt(a_lat_max / |kappa|)
         /// 2. Backward braking pass: v_i = min(v_i, sqrt(v_{i+1}^2 + 2 * a_brake * ds))
