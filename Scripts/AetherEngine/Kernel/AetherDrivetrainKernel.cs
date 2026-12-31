@@ -83,14 +83,14 @@ namespace Aether.Kernel
                     state.Gear--;
                     state.ShiftTimerS = downTime;
                     // Authentic F1 seamless / GT3 pneumatic downshift rev-match blip (prevents rear axle lock on corner entry)
-                    float nextRatio = GetGearRatio(state.Gear, isGt3) * cfg.FinalDriveRatio;
+                    float nextRatio = (cfg.HasCustomGearRatios ? cfg.CustomGearRatios.GetRatio(state.Gear) : GetGearRatio(state.Gear, isGt3)) * cfg.FinalDriveRatio;
                     float avgRearNow = 0.5f * (state.Wheels.RL.AngularVelRadS + state.Wheels.RR.AngularVelRadS);
                     float matchedRpm = MathF.Abs(avgRearNow * nextRatio) * (60f / AetherMath.TwoPi);
                     state.EngineRpm = AetherMath.Clamp(MathF.Max(state.EngineRpm, matchedRpm * 1.03f), cfg.IdleRpm, cfg.RedlineRpm);
                 }
             }
 
-            float gearRatio = GetGearRatio(state.Gear, isGt3);
+            float gearRatio = cfg.HasCustomGearRatios ? cfg.CustomGearRatios.GetRatio(state.Gear) : GetGearRatio(state.Gear, isGt3);
             float totalRatio = gearRatio * cfg.FinalDriveRatio;
             float avgRearOmega = 0.5f * (state.Wheels.RL.AngularVelRadS + state.Wheels.RR.AngularVelRadS);
 
@@ -179,11 +179,20 @@ namespace Aether.Kernel
             }
             state.TcIntervention01 = AetherMath.ExpSmooth(state.TcIntervention01, tcCut, 28f, dt);
 
-            // 3. Class-Authentic ICE Power Curve (F1 1.6L V6 Turbo flat midrange vs GT3 high-revving BoP breathing curve)
+            // 3. Class-Authentic ICE Power Curve (AC power.lut override if imported, else F1 1.6L V6 Turbo vs GT3 BoP curve)
             float rpmNorm = AetherMath.Clamp01(AetherMath.InverseLerp(cfg.IdleRpm, cfg.RedlineRpm, state.EngineRpm));
-            float iceCurve = isGt3
-                ? (0.28f + 0.72f * MathF.Pow(MathF.Sin(rpmNorm * AetherMath.Pi * 0.56f), 0.92f))
-                : (0.58f + 0.42f * MathF.Sin(rpmNorm * AetherMath.Pi * 0.64f));
+            float iceCurve;
+            if (cfg.HasCustomTorqueCurve)
+            {
+                float lutKw = cfg.CustomTorqueCurve.EvaluatePowerKw(state.EngineRpm);
+                iceCurve = AetherMath.Clamp01(lutKw / MathF.Max(1f, cfg.MaxIcePowerKw));
+            }
+            else
+            {
+                iceCurve = isGt3
+                    ? (0.28f + 0.72f * MathF.Pow(MathF.Sin(rpmNorm * AetherMath.Pi * 0.56f), 0.92f))
+                    : (0.58f + 0.42f * MathF.Sin(rpmNorm * AetherMath.Pi * 0.64f));
+            }
             float hasFuel = state.FuelKg > 0.01f ? 1f : 0f;
             float revCut = state.EngineRpm >= cfg.RedlineRpm ? 0.05f : 1f;
             // Authentic altitude air-density breathing: NA GT3 loses ~75% of density drop; F1 turbo compensates ~82% via boost
