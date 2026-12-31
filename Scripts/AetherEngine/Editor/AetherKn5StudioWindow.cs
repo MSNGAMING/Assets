@@ -659,7 +659,21 @@ namespace Aether.EditorTools
             string matLower = (kMat.Name ?? string.Empty).ToLowerInvariant();
 
             Shader targetShader;
-            bool isFoliage = shLower.Contains("tree") || shLower.Contains("grass") || matLower.Contains("tree") || matLower.Contains("foliage");
+            bool isGenuineCutout = shLower.Contains("tree") || matLower.Contains("tree") ||
+                                   matLower.Contains("foliage") || matLower.Contains("bush") ||
+                                   matLower.Contains("leaf") || matLower.Contains("hedge");
+            bool isSolidTerrain = !isGenuineCutout && (
+                                  matLower.Contains("grass") || matLower.Contains("gravel") ||
+                                  matLower.Contains("sand") || matLower.Contains("verge") ||
+                                  matLower.Contains("meadow") || matLower.Contains("terrain") ||
+                                  matLower.Contains("ground") || matLower.Contains("field") ||
+                                  matLower.Contains("soil") || matLower.Contains("mud") ||
+                                  matLower.Contains("asphalt") || matLower.Contains("road") ||
+                                  matLower.Contains("tarmac") || matLower.Contains("kerb") ||
+                                  matLower.Contains("curb") || matLower.Contains("runoff") ||
+                                  matLower.Contains("concrete") || matLower.Contains("barrier") ||
+                                  matLower.Contains("wall") || shLower.Contains("multilayer"));
+            bool isFoliage = isGenuineCutout && !isSolidTerrain;
             bool isCarLivery = kind == AetherAssetKind.Car && (shLower.Contains("damage_dirt") || shLower.Contains("carpaint") || matLower.Contains("body") || matLower.Contains("livery") || matLower.Contains("paint"));
             bool isTrackRoad = kind == AetherAssetKind.Track && (shLower.Contains("multilayer") || matLower.Contains("asphalt") || matLower.Contains("road") || matLower.Contains("tarmac"));
 
@@ -723,7 +737,7 @@ namespace Aether.EditorTools
                     mat.renderQueue = (int)RenderQueue.Transparent;
                     mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
                 }
-                else if (kMat.AlphaTested || kMat.BlendMode == AetherKn5Reader.Kn5BlendMode.AlphaToCoverage)
+                else if (!isSolidTerrain && (kMat.AlphaTested || kMat.BlendMode == AetherKn5Reader.Kn5BlendMode.AlphaToCoverage))
                 {
                     mat.SetFloat("_AlphaClip", 1f);
                     mat.SetFloat("_Cutoff", 0.45f);

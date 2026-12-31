@@ -457,7 +457,24 @@ namespace Aether.EditorTools
                 }
             }
 
-            if (string.Equals(entry.surfaceType, "AlphaClip", StringComparison.OrdinalIgnoreCase))
+            string matEntryLow = ((entry.name ?? string.Empty) + " " + (entry.albedoPng ?? string.Empty)).ToLowerInvariant();
+            bool isCutoutEntry = matEntryLow.Contains("tree") || matEntryLow.Contains("leaf") ||
+                                 matEntryLow.Contains("foliage") || matEntryLow.Contains("bush") ||
+                                 matEntryLow.Contains("fence") || matEntryLow.Contains("net") ||
+                                 matEntryLow.Contains("wire") || matEntryLow.Contains("grill") ||
+                                 matEntryLow.Contains("chain") || matEntryLow.Contains("hedge");
+            bool isSolidSurfaceEntry = !isCutoutEntry && (
+                                       matEntryLow.Contains("asphalt") || matEntryLow.Contains("road") ||
+                                       matEntryLow.Contains("kerb") || matEntryLow.Contains("curb") ||
+                                       matEntryLow.Contains("tarmac") || matEntryLow.Contains("grass") ||
+                                       matEntryLow.Contains("gravel") || matEntryLow.Contains("sand") ||
+                                       matEntryLow.Contains("dirt") || matEntryLow.Contains("concrete") ||
+                                       matEntryLow.Contains("verge") || matEntryLow.Contains("terrain") ||
+                                       matEntryLow.Contains("meadow") || matEntryLow.Contains("ground") ||
+                                       matEntryLow.Contains("field") || matEntryLow.Contains("soil") ||
+                                       matEntryLow.Contains("mud"));
+
+            if (string.Equals(entry.surfaceType, "AlphaClip", StringComparison.OrdinalIgnoreCase) && !isSolidSurfaceEntry)
             {
                 mat.SetFloat("_AlphaClip", 1f);
                 mat.SetFloat("_Cutoff", 0.45f);

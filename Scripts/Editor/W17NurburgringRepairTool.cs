@@ -324,7 +324,32 @@ namespace Aether.EditorTools
                                 sn == "Standard" ||
                                 sn.StartsWith("Legacy Shaders/", StringComparison.OrdinalIgnoreCase);
 
-                if (!isBroken) continue;
+                bool isBrokenGrassOrTerrain = false;
+                if (!isBroken && tag == "TRACK")
+                {
+                    string matLow = (m.name ?? string.Empty).ToLowerInvariant();
+                    string objLow = r.gameObject.name.ToLowerInvariant();
+                    string combined = matLow + " " + objLow;
+                    bool isGenuineCutout = combined.Contains("tree") || combined.Contains("leaf") ||
+                                           combined.Contains("foliage") || combined.Contains("bush") ||
+                                           combined.Contains("fence") || combined.Contains("net") ||
+                                           combined.Contains("wire") || combined.Contains("grill") ||
+                                           combined.Contains("chain") || combined.Contains("hedge");
+                    bool isSolidGround = !isGenuineCutout && (
+                                         combined.Contains("grass") || combined.Contains("gravel") ||
+                                         combined.Contains("sand") || combined.Contains("verge") ||
+                                         combined.Contains("meadow") || combined.Contains("terrain") ||
+                                         combined.Contains("ground") || combined.Contains("field") ||
+                                         combined.Contains("soil") || combined.Contains("mud") ||
+                                         combined.Contains("turf") || combined.Contains("lawn"));
+                    bool hasCutout = sn == "Aether/Foliage_URP" ||
+                                     (m.HasProperty("_AlphaClip") && m.GetFloat("_AlphaClip") > 0.5f) ||
+                                     m.IsKeywordEnabled("_ALPHATEST_ON");
+                    if (isSolidGround && hasCutout)
+                        isBrokenGrassOrTerrain = true;
+                }
+
+                if (!isBroken && !isBrokenGrassOrTerrain) continue;
 
                 brokenCount++;
                 string path = AssetDatabase.GetAssetPath(m);
@@ -332,12 +357,41 @@ namespace Aether.EditorTools
                 {
                     Texture tex = m.HasProperty("_BaseMap") ? m.GetTexture("_BaseMap")
                                 : (m.HasProperty("_MainTex") ? m.GetTexture("_MainTex") : m.mainTexture);
-                    Undo.RecordObject(m, "Upgrade Broken Material To URP/Lit");
+                    Texture bump = m.HasProperty("_BumpMap") ? m.GetTexture("_BumpMap") : null;
+                    Color baseCol = m.HasProperty("_BaseColor") ? m.GetColor("_BaseColor") : Color.white;
+                    float smooth = m.HasProperty("_Smoothness") ? m.GetFloat("_Smoothness") : (isBrokenGrassOrTerrain ? 0.14f : 0.25f);
+                    float metal = m.HasProperty("_Metallic") ? m.GetFloat("_Metallic") : 0f;
+
+                    Undo.RecordObject(m, isBrokenGrassOrTerrain ? "Fix Broken Grass/Terrain AlphaClip" : "Upgrade Broken Material To URP/Lit");
                     m.shader = urpLit;
                     if (tex != null && m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", tex);
+                    if (bump != null && m.HasProperty("_BumpMap"))
+                    {
+                        m.SetTexture("_BumpMap", bump);
+                        m.EnableKeyword("_NORMALMAP");
+                    }
+                    if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", baseCol);
+                    if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
+                    if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metal);
+
+                    if (isBrokenGrassOrTerrain)
+                    {
+                        if (m.HasProperty("_Surface")) m.SetFloat("_Surface", 0f);
+                        if (m.HasProperty("_AlphaClip")) m.SetFloat("_AlphaClip", 0f);
+                        if (m.HasProperty("_SrcBlend")) m.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.One);
+                        if (m.HasProperty("_DstBlend")) m.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.Zero);
+                        if (m.HasProperty("_ZWrite")) m.SetInt("_ZWrite", 1);
+                        m.DisableKeyword("_ALPHATEST_ON");
+                        m.DisableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                        m.SetOverrideTag("RenderType", "Opaque");
+                        m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Geometry;
+                    }
+
                     EditorUtility.SetDirty(m);
                     upgradedCount++;
-                    AddSample(samples, $"[{tag}] Upgraded '{m.name}' ({sn}) -> URP/Lit");
+                    AddSample(samples, isBrokenGrassOrTerrain
+                        ? $"[{tag}] Fixed cutout ground grass/terrain '{m.name}' ({sn}) -> Opaque URP/Lit"
+                        : $"[{tag}] Upgraded '{m.name}' ({sn}) -> URP/Lit");
                 }
                 else
                 {
