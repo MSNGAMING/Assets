@@ -55,6 +55,10 @@ namespace Aether.Driving
 
         private GameObject canvasGo;
         private GameObject pauseBtnGo;
+        private GameObject tyreTempsBtnGo;
+        private Image tyreTempsBtnBorder;
+        private Text tyreTempsBtnText;
+        private CmrtEssentialHudController cmrtHud;
         private GameObject pauseMenuRoot;
         private GameObject pitSetupRoot;
         private GameObject simpleSetupPage;
@@ -194,6 +198,7 @@ namespace Aether.Driving
             AudioListener.pause = paused;
 
             if (pauseBtnGo != null) pauseBtnGo.SetActive(!paused);
+            if (tyreTempsBtnGo != null) tyreTempsBtnGo.SetActive(!paused);
             if (pauseMenuRoot != null) pauseMenuRoot.SetActive(paused);
             if (pitSetupRoot != null) pitSetupRoot.SetActive(false);
 
@@ -202,6 +207,26 @@ namespace Aether.Driving
                 SyncWorkingSetupFromCar();
                 RefreshLabelsAndTelemetry();
             }
+            else
+            {
+                RefreshTyreTempsButtonVisual();
+            }
+        }
+
+        private void ToggleTyreTemps()
+        {
+            if (cmrtHud == null) cmrtHud = FindAnyObjectByType<CmrtEssentialHudController>();
+            if (cmrtHud == null) return;
+            cmrtHud.SetTyreTempsVisible(!cmrtHud.TyreTempsVisible);
+            RefreshTyreTempsButtonVisual();
+        }
+
+        private void RefreshTyreTempsButtonVisual()
+        {
+            if (cmrtHud == null) cmrtHud = FindAnyObjectByType<CmrtEssentialHudController>();
+            bool on = cmrtHud != null && cmrtHud.TyreTempsVisible;
+            if (tyreTempsBtnBorder != null) tyreTempsBtnBorder.color = on ? ColAccent : ColBorder;
+            if (tyreTempsBtnText != null) tyreTempsBtnText.color = on ? ColText : ColMuted;
         }
 
         private void OpenPitSetup()
@@ -385,6 +410,25 @@ namespace Aether.Driving
             // Two crisp vertical pause bars (no text)
             CreateBox(pInner.transform, "PauseBar_L", new Vector2(0.30f, 0.25f), new Vector2(0.44f, 0.75f), ColText).GetComponent<Image>().raycastTarget = false;
             CreateBox(pInner.transform, "PauseBar_R", new Vector2(0.56f, 0.25f), new Vector2(0.70f, 0.75f), ColText).GetComponent<Image>().raycastTarget = false;
+
+            // 1b. Matching Tyre Temps Toggle Button right beside PauseButton (hidden by default)
+            GameObject tOuter = CreateBox(safeRoot.transform, "TyreTempsButton", new Vector2(0f, 1f), new Vector2(0f, 1f), ColBorder);
+            RectTransform tOuterRt = tOuter.GetComponent<RectTransform>();
+            tOuterRt.pivot = new Vector2(0f, 1f);
+            tOuterRt.anchoredPosition = new Vector2(98f, -24f);
+            tOuterRt.sizeDelta = new Vector2(58f, 58f);
+            tyreTempsBtnGo = tOuter;
+            tyreTempsBtnBorder = tOuter.GetComponent<Image>();
+
+            GameObject tInner = CreateBox(tOuter.transform, "Inner", Vector2.zero, Vector2.one, new Color(0.06f, 0.08f, 0.10f, 0.88f));
+            RectTransform trt = tInner.GetComponent<RectTransform>();
+            trt.offsetMin = new Vector2(1f, 1f); trt.offsetMax = new Vector2(-1f, -1f);
+            Button tBtn = tInner.AddComponent<Button>();
+            tBtn.targetGraphic = tInner.GetComponent<Image>();
+            tyreTempsBtnText = CreateText(tInner.transform, "Lbl", "TYRE", boldFont, 13, ColMuted, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one);
+            tyreTempsBtnText.raycastTarget = false;
+            tBtn.onClick.AddListener(ToggleTyreTemps);
+            RefreshTyreTempsButtonVisual();
 
             // 2. Clean 2-Column Pause Overlay (fullscreen dim backdrop on canvasGo, interactive panels inside safeRoot)
             pauseMenuRoot = CreateBox(canvasGo.transform, "PauseOverlay", Vector2.zero, Vector2.one, ColOverlay);

@@ -24,7 +24,7 @@ namespace Aether.Hud
         [Header("Widget Visibility")]
         [SerializeField] private bool showGearbox = true;
         [SerializeField] private bool showPedalsAndTelemetry = true;
-        [SerializeField] private bool showTyresAndBrakes = true;
+        [SerializeField] private bool showTyresAndBrakes = false;
         [SerializeField] private bool showDeltaBar = true;
         [SerializeField] private bool showSectorsAndLaps = true;
         [SerializeField] private bool showClockPill = true;
@@ -221,6 +221,7 @@ namespace Aether.Hud
 
         private void Awake()
         {
+            showTyresAndBrakes = false;
             AutoResolveReferences();
             BuildHudIfNeeded(forceRebuild: false);
         }
@@ -265,7 +266,8 @@ namespace Aether.Hud
 
             if (showGearbox) BuildGearboxWidget(safeAreaRoot);
             if (showPedalsAndTelemetry) BuildPedalsWidget(safeAreaRoot);
-            if (showTyresAndBrakes) BuildTyresWidget(safeAreaRoot);
+            BuildTyresWidget(safeAreaRoot);
+            if (tyreWidgetRoot != null) tyreWidgetRoot.gameObject.SetActive(showTyresAndBrakes);
             if (showDeltaBar) BuildDeltaBarWidget(safeAreaRoot);
             if (showSectorsAndLaps) BuildSectorsWidget(safeAreaRoot);
             if (showClockPill) BuildClockWidget(safeAreaRoot);
@@ -274,6 +276,27 @@ namespace Aether.Hud
 
             ApplySafeArea();
             uiBuilt = true;
+        }
+
+        public bool TyreTempsVisible => showTyresAndBrakes;
+
+        public void SetTyreTempsVisible(bool visible)
+        {
+            showTyresAndBrakes = visible;
+            if (!uiBuilt) BuildHudIfNeeded(forceRebuild: false);
+            if (visible && tyreWidgetRoot == null && safeAreaRoot != null)
+            {
+                BuildTyresWidget(safeAreaRoot);
+            }
+            if (tyreWidgetRoot != null && tyreWidgetRoot.gameObject.activeSelf != visible)
+            {
+                tyreWidgetRoot.gameObject.SetActive(visible);
+            }
+            if (visible && vehiclePhysics != null && tyreZones[0, 0] != null)
+            {
+                VehicleTelemetrySnapshot snap = vehiclePhysics.Telemetry;
+                UpdateTyres(in snap);
+            }
         }
 
         /// <summary>
@@ -380,6 +403,7 @@ namespace Aether.Hud
                 compoundBadgeText = FindComp<Text>(tyr, "CompoundBadge");
                 weatherTempBadgeText = FindComp<Text>(tyr, "WeatherTempBadge");
                 RefreshWeatherTempBadge();
+                if (tyreWidgetRoot != null) tyreWidgetRoot.gameObject.SetActive(showTyresAndBrakes);
 
             for (int w = 0; w < 4; w++)
                 {
