@@ -138,7 +138,7 @@ namespace Aether.Driving
             return new W17CarSetupData
             {
                 frontWingClA = 1.32f,
-                rearWingClA = 1.30f,
+                rearWingClA = 1.46f,
                 autoActiveAero = true,
                 compound = PirelliCompound2026.C3Medium,
                 fuelKg = 55f,
@@ -199,7 +199,7 @@ namespace Aether.Driving
         {
             var s = CreateW17StockDefaults();
             s.frontWingClA = 1.24f;
-            s.rearWingClA = 1.34f;
+            s.rearWingClA = 1.48f;
             s.compound = PirelliCompound2026.C5Soft;
             s.fuelKg = 14f;
             s.ersMode = ErsDeployMode.Quali;
@@ -242,7 +242,7 @@ namespace Aether.Driving
         {
             var s = CreateW17StockDefaults();
             s.frontWingClA = 1.38f;
-            s.rearWingClA = 1.46f;
+            s.rearWingClA = 1.64f;
             s.finalDriveRatio = 4.48f;
             s.frontCornerSpringNPerM = 118000f;
             s.rearCornerSpringNPerM = 104000f;

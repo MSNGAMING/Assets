@@ -144,35 +144,58 @@ namespace Aether.Kernel
                 float absYawDeg = MathF.Abs(state.YawSlipDeg);
                 float latUsage01 = AetherMath.Clamp01(MathF.Max(maxRearLatDeg, absYawDeg) / 7.5f);
 
+                bool useOffTrackAntiDonut = rearOffTrack && cfg.HandlingAssist != KernelHandlingAssistMode.SimRaw;
                 float baseLongThresh = input.TcMode == TcModeKind.High ? 0.064f : (input.TcMode == TcModeKind.Medium ? 0.084f : 0.135f);
                 if (rearOffTrack)
-                    baseLongThresh += rearOnGravel ? 0.14f : 0.10f; // Allow controlled wheelspin to pull free off-track
+                {
+                    if (useOffTrackAntiDonut)
+                        baseLongThresh += rearOnGravel ? 0.09f : 0.06f; // Allow modest wheelspin to recover without spinning out
+                    else
+                        baseLongThresh += rearOnGravel ? 0.14f : 0.10f;
+                }
 
                 // Tighten allowable wheelspin smoothly as lateral cornering G rises (friction-circle protection)
-                float dynLongThresh = baseLongThresh * (1f - latUsage01 * (rearOffTrack ? 0.25f : 0.52f));
+                float dynLongThresh = baseLongThresh * (1f - latUsage01 * (useOffTrackAntiDonut ? 0.48f : (rearOffTrack ? 0.25f : 0.52f)));
 
                 float longCut = maxRearSlip > dynLongThresh
-                    ? AetherMath.Clamp01((maxRearSlip - dynLongThresh) / (rearOffTrack ? 0.14f : 0.065f))
+                    ? AetherMath.Clamp01((maxRearSlip - dynLongThresh) / (useOffTrackAntiDonut ? 0.09f : (rearOffTrack ? 0.14f : 0.065f)))
                     : 0f;
                 // Progressive corner-exit yaw guard (lets power-oversteer rotate cleanly up to 5.8 deg in TC:MED!)
+                // In Default & MobileForgiving, escalate yaw-spin cut off-track so going wide onto grass/gravel doesn't loop into donuts.
                 float yawTriggerDeg = input.TcMode == TcModeKind.High ? 4.6f : (input.TcMode == TcModeKind.Medium ? 5.8f : 10.5f);
                 float yawCutGain = input.TcMode == TcModeKind.High ? 0.84f : (input.TcMode == TcModeKind.Medium ? 0.62f : 0.28f);
-                if (rearOffTrack) yawCutGain *= 0.40f;
-                float yawExitCut = (absYawDeg > yawTriggerDeg && speedKph > 30f)
-                    ? AetherMath.Clamp01((absYawDeg - yawTriggerDeg) / 7.5f) * yawCutGain
+                if (useOffTrackAntiDonut)
+                {
+                    yawTriggerDeg = MathF.Min(yawTriggerDeg, 4.5f);
+                    yawCutGain = MathF.Max(yawCutGain, rearOnGravel ? 0.98f : 0.88f);
+                }
+                else if (rearOffTrack)
+                {
+                    yawCutGain *= 0.40f;
+                }
+                float yawExitCut = (absYawDeg > yawTriggerDeg && speedKph > (useOffTrackAntiDonut ? 14f : 30f))
+                    ? AetherMath.Clamp01((absYawDeg - yawTriggerDeg) / (useOffTrackAntiDonut ? 4.5f : 7.5f)) * yawCutGain
                     : 0f;
 
                 tcCut = MathF.Max(longCut, yawExitCut);
-                float maxCutStrength = input.TcMode == TcModeKind.High ? 0.96f : 0.90f;
+                float maxCutStrength = (useOffTrackAntiDonut && absYawDeg > 6.0f)
+                    ? 0.98f
+                    : (input.TcMode == TcModeKind.High ? 0.96f : 0.90f);
                 float tcScale = 1f - tcCut * maxCutStrength;
                 if (rearOffTrack)
                 {
                     float minFloor = cfg.TcOffTrackMinThrottleFloor > 0.01f
-                        ? AetherMath.Clamp(cfg.TcOffTrackMinThrottleFloor, 0.25f, 1.0f)
-                        : 0.55f;
-                    // Gravel requires slightly higher minimum wheel drive to overcome deeper sinkage drag
+                        ? AetherMath.Clamp(cfg.TcOffTrackMinThrottleFloor, 0.15f, 1.0f)
+                        : 0.35f;
+                    // Gravel gets a slightly higher straight-line recovery floor when pointing straight
                     if (rearOnGravel)
-                        minFloor = MathF.Max(minFloor, 0.62f);
+                        minFloor = MathF.Max(minFloor, useOffTrackAntiDonut ? 0.42f : 0.62f);
+                    // Smoothly ramp the floor down as sideways slip grows (prevents snap-re-spin torque cliff!)
+                    if (useOffTrackAntiDonut)
+                    {
+                        float spinBlend = AetherMath.Clamp01((absYawDeg - 3.0f) / 7.0f);
+                        minFloor = AetherMath.Lerp(minFloor, 0.04f, spinBlend);
+                    }
                     tcScale = MathF.Max(tcScale, minFloor);
                 }
                 effectiveThrottle *= tcScale;
@@ -247,7 +270,11 @@ namespace Aether.Kernel
                 {
                     // Authentic F1 ECU lower-gear MGU-K torque shaping (punchy launch with TC keeping rear planted)
                     float gearDeployScale = state.Gear == 1 ? 0.78f : (state.Gear == 2 ? 0.94f : 1.0f);
-                    mgukKw = cfg.MaxMgukDeployKw * fiaTaper * modeScale * gearDeployScale * effectiveThrottle;
+                    // Suppress electric torque dump during off-track slides/wheelspin in Default & MobileForgiving
+                    float offTrackErsScale = (rearOffTrack && cfg.HandlingAssist != KernelHandlingAssistMode.SimRaw)
+                        ? AetherMath.Clamp01(1f - tcCut * 1.15f)
+                        : 1f;
+                    mgukKw = cfg.MaxMgukDeployKw * fiaTaper * modeScale * gearDeployScale * offTrackErsScale * effectiveThrottle;
                     state.BatterySoc01 = AetherMath.Clamp01(state.BatterySoc01 - (mgukKw * 0.001f * dt) / MathF.Max(0.5f, cfg.BatteryCapacityMj));
                 }
                 else if (modeScale > 0.3f && effectiveThrottle > 0.85f && speedKph > 220f)

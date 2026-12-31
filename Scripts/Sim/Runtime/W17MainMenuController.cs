@@ -601,7 +601,7 @@ namespace Aether.Driving
 
             AddCmThinSlider(page.transform, "Front wing (Z-Mode ClA)", 0.85f, 1.38f, () => session.activeSetup.frontWingClA,
                 v => $"{v:F2}", v => session.activeSetup.frontWingClA = v, 0f, 0.46f, 0.78f);
-            AddCmThinSlider(page.transform, "Rear wing (Z-Mode ClA)", 0.72f, 1.55f, () => session.activeSetup.rearWingClA,
+            AddCmThinSlider(page.transform, "Rear wing (Z-Mode ClA)", 0.72f, 1.75f, () => session.activeSetup.rearWingClA,
                 v => $"{v:F2}", v => session.activeSetup.rearWingClA = v, 0f, 0.46f, 0.63f);
             AddCmThinSlider(page.transform, "Brake bias (front %)", 48f, 62f, () => session.activeSetup.brakeBiasFrontPercent,
                 v => $"{v:F1}%", v => session.activeSetup.brakeBiasFrontPercent = v, 0f, 0.46f, 0.48f);

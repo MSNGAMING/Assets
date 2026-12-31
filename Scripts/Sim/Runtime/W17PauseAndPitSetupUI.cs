@@ -507,7 +507,7 @@ namespace Aether.Driving
             // TAB 0: AERO & TYRES
             Transform c0 = CreateScrollablePage(body.transform, "P_AeroTyres", out setupPages[0]);
             AddScrollSlider(c0, "FRONT WING DOWNFORCE (Z-MODE ClA)", 0.55f, 1.50f, () => workingSetup.frontWingClA, v => $"{v:F2}", v => workingSetup.frontWingClA = v);
-            AddScrollSlider(c0, "REAR WING DOWNFORCE (Z-MODE ClA)", 0.50f, 1.55f, () => workingSetup.rearWingClA, v => $"{v:F2}", v => workingSetup.rearWingClA = v);
+            AddScrollSlider(c0, "REAR WING DOWNFORCE (Z-MODE ClA)", 0.50f, 1.75f, () => workingSetup.rearWingClA, v => $"{v:F2}", v => workingSetup.rearWingClA = v);
             AddScrollButtonRow(c0,
                 ("AUTO ACTIVE AERO", () => { workingSetup.autoActiveAero = !workingSetup.autoActiveAero; RefreshLabelsAndTelemetry(); }), t => activeAeroBtnLabel = t,
                 ("COMPOUND", () => { workingSetup.compound = (PirelliCompound2026)(((int)workingSetup.compound + 1) % 7); pitModifiedFuelOrCompound = true; RefreshLabelsAndTelemetry(); }), t => compoundBtnLabel = t,

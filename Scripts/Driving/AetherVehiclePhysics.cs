@@ -346,7 +346,7 @@ namespace Aether.Driving
         [SerializeField, Range(0.45f, 0.90f)] private float astroturfGripMultiplier = 0.72f;
         [SerializeField, Range(1.0f, 6.0f)] private float astroturfRollingDrag = 2.4f;
         [SerializeField, Range(0.4f, 2.0f)] private float offTrackSpeedDragScale = 1.0f;
-        [SerializeField, Range(0.25f, 1.0f)] private float tcOffTrackMinThrottleFloor = 0.55f;
+        [SerializeField, Range(0.20f, 1.0f)] private float tcOffTrackMinThrottleFloor = 0.35f;
         [SerializeField, Range(0f, 0.70f)] private float absTrailBrakeCorneringFactor = 0.38f;
         [SerializeField, Range(0f, 2.0f)] private float defaultAssistStrength = 1.0f;
         [SerializeField, Range(0f, 2.0f)] private float forgivingAssistStrength = 1.0f;
@@ -777,7 +777,7 @@ namespace Aether.Driving
         public void ApplyLivePitSetup(in W17CarSetupData setup, bool resetFuelAndTyres)
         {
             config.ZFrontWingClA = Mathf.Clamp(setup.frontWingClA, 0.55f, 1.65f);
-            config.ZRearWingClA = Mathf.Clamp(setup.rearWingClA, 0.50f, 1.55f);
+            config.ZRearWingClA = Mathf.Clamp(setup.rearWingClA, 0.50f, 1.75f);
             autoActiveAeroOnStraights = setup.autoActiveAero;
             activeHandlingTier = setup.handlingTier;
             config.HandlingAssist = setup.handlingTier == HandlingPresetTier.HardcoreSim
