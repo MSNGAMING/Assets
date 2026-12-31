@@ -23,6 +23,13 @@ namespace Aether.Hud
         [SerializeField] private Vector2 anchoredPosition = new Vector2(145f, -245f);
         [SerializeField] private float mapSizePx = 228f;
 
+        [Header("Car-Centered Zoomed Follow Mode")]
+        [SerializeField] private bool followCarZoomed = true;
+        [SerializeField, Range(80f, 800f)] private float zoomRadiusMeters = 280f;
+        [SerializeField] private bool headingUp = true;
+        [SerializeField] private bool allowTapToToggleFullMap = true;
+        [SerializeField, Range(4f, 30f)] private float headingSmoothRate = 14f;
+
         [Header("World-to-Map Calibration (Auto-populated from AC data/map.ini or Track Bounds)")]
         [SerializeField] private bool autoBoundsFromMainAsphalt = true;
         [Tooltip("AetherKn5Reader negates AC X (+X Left -> +X Right) on import; keep true as default for KN5-imported tracks.")]
@@ -59,6 +66,10 @@ namespace Aether.Hud
 
         // Rendered sprite display box size (preserving exact aspect ratio of map.png)
         private Vector2 renderedMapSizePx;
+        private float followZoomScale = 1f;
+        private bool zoomScaleComputed;
+        private float smoothedPivotAngleDeg;
+        private bool hasInitPivotAngle;
 
         // Tight non-transparent UV bounds fallback for default 512x512 track_map.png
         private static readonly Vector2 DefaultMapUvMin = new Vector2(60f / 512f, 53f / 512f);
@@ -75,11 +86,26 @@ namespace Aether.Hud
         }
 
         private GameObject canvasGo;
+        private RectTransform cardRect;
+        private RectTransform maskViewportRect;
+        private Mask circularMask;
+        private Image maskImage;
+        private CmrtArcGraphic borderRingGraphic;
+        private RectTransform mapPivotRect;
         private RectTransform mapContainerRect;
         private RectTransform playerDotRect;
         private readonly System.Collections.Generic.List<Sprite> createdFallbackSprites = new System.Collections.Generic.List<Sprite>(4);
 
+        public bool IsZoomedFollowMode => followCarZoomed;
+
         public void AssignVehicle(AetherVehiclePhysics physics) => vehiclePhysics = physics;
+
+        public void ToggleMapViewMode()
+        {
+            followCarZoomed = !followCarZoomed;
+            hasInitPivotAngle = false;
+            ApplyViewModeChrome();
+        }
 
         public void SetHudVisible(bool visible)
         {
@@ -189,27 +215,89 @@ namespace Aether.Hud
 
         private void LateUpdate()
         {
-            if (vehiclePhysics == null || playerDotRect == null || mapContainerRect == null) return;
+            if (vehiclePhysics == null || playerDotRect == null || mapContainerRect == null || mapPivotRect == null) return;
+
+            if (!zoomScaleComputed)
+                ComputeFollowZoomScale();
 
             Vector3 pos = vehiclePhysics.transform.position;
-            Vector2 uv = WorldToMapUv(pos, clamp01: true);
-            float px = (uv.x - 0.5f) * renderedMapSizePx.x;
-            float py = (uv.y - 0.5f) * renderedMapSizePx.y;
-            playerDotRect.anchoredPosition = new Vector2(px, py);
-
-            // Project forward tangent through the exact same world-to-map transform so heading matches
-            // even with AC X-reflection, swapXZ, invertX, invertZ, or mapRotationDeg.
-            Vector2 uvAhead = WorldToMapUv(pos + vehiclePhysics.transform.forward * 5f, clamp01: false);
             Vector2 uvRaw = WorldToMapUv(pos, clamp01: false);
+            Vector2 uvAhead = WorldToMapUv(pos + vehiclePhysics.transform.forward * 5f, clamp01: false);
             Vector2 dirPx = new Vector2(
                 (uvAhead.x - uvRaw.x) * renderedMapSizePx.x,
                 (uvAhead.y - uvRaw.y) * renderedMapSizePx.y);
-            if (dirPx.sqrMagnitude > 1e-6f)
+            float headingAngleDeg = dirPx.sqrMagnitude > 1e-6f
+                ? Mathf.Atan2(dirPx.y, dirPx.x) * Mathf.Rad2Deg
+                : 90f;
+
+            if (followCarZoomed)
             {
-                // CMRT/arrow.png points right (+X, 0 deg) in UI space.
-                float angleDeg = Mathf.Atan2(dirPx.y, dirPx.x) * Mathf.Rad2Deg;
-                playerDotRect.localRotation = Quaternion.Euler(0f, 0f, angleDeg);
+                // Keep the car locked dead-center while the track pans, zooms & rotates underneath
+                float px = (uvRaw.x - 0.5f) * renderedMapSizePx.x;
+                float py = (uvRaw.y - 0.5f) * renderedMapSizePx.y;
+                mapContainerRect.anchoredPosition = new Vector2(-px, -py);
+
+                float targetPivotAngle = headingUp ? (90f - headingAngleDeg) : mapRotationDeg;
+                float dt = Mathf.Clamp(Time.unscaledDeltaTime, 0.0001f, 0.05f);
+                if (!hasInitPivotAngle)
+                {
+                    smoothedPivotAngleDeg = targetPivotAngle;
+                    hasInitPivotAngle = true;
+                }
+                else
+                {
+                    smoothedPivotAngleDeg = Mathf.LerpAngle(smoothedPivotAngleDeg, targetPivotAngle, 1f - Mathf.Exp(-headingSmoothRate * dt));
+                }
+
+                mapPivotRect.localRotation = Quaternion.Euler(0f, 0f, smoothedPivotAngleDeg);
+                mapPivotRect.localScale = new Vector3(followZoomScale, followZoomScale, 1f);
+
+                // PlayerMarker is parented directly to cardRect (never clipped or rotated by MapPivot)
+                playerDotRect.anchoredPosition = Vector2.zero;
+                // CMRT/arrow.png points right (+X, 0 deg) -> +90 deg points straight UP
+                playerDotRect.localRotation = Quaternion.Euler(0f, 0f, headingUp ? 90f : (headingAngleDeg + mapRotationDeg));
             }
+            else
+            {
+                // Stationary full-track overview mode
+                Vector2 uv = new Vector2(Mathf.Clamp01(uvRaw.x), Mathf.Clamp01(uvRaw.y));
+                float px = (uv.x - 0.5f) * renderedMapSizePx.x;
+                float py = (uv.y - 0.5f) * renderedMapSizePx.y;
+
+                mapContainerRect.anchoredPosition = Vector2.zero;
+                Quaternion rot = Quaternion.Euler(0f, 0f, mapRotationDeg);
+                mapPivotRect.localRotation = rot;
+                mapPivotRect.localScale = Vector3.one;
+
+                Vector3 rotatedPos = rot * new Vector3(px, py, 0f);
+                playerDotRect.anchoredPosition = new Vector2(rotatedPos.x, rotatedPos.y);
+                playerDotRect.localRotation = Quaternion.Euler(0f, 0f, headingAngleDeg + mapRotationDeg);
+            }
+        }
+
+        private void ComputeFollowZoomScale()
+        {
+            if (renderedMapSizePx.x <= 1f || renderedMapSizePx.y <= 1f) return;
+            Vector3 refPos = vehiclePhysics != null ? vehiclePhysics.transform.position : Vector3.zero;
+            Vector2 uv0 = WorldToMapUv(refPos, clamp01: false);
+            Vector2 uvX = WorldToMapUv(refPos + Vector3.right * 100f, clamp01: false);
+            Vector2 uvZ = WorldToMapUv(refPos + Vector3.forward * 100f, clamp01: false);
+            float dxPx = new Vector2((uvX.x - uv0.x) * renderedMapSizePx.x, (uvX.y - uv0.y) * renderedMapSizePx.y).magnitude;
+            float dzPx = new Vector2((uvZ.x - uv0.x) * renderedMapSizePx.x, (uvZ.y - uv0.y) * renderedMapSizePx.y).magnitude;
+            float pxPerMeter = 0.5f * (dxPx + dzPx) / 100f;
+            float viewportRadiusPx = mapSizePx * 0.5f;
+            float targetPxPerMeter = viewportRadiusPx / Mathf.Max(20f, zoomRadiusMeters);
+            followZoomScale = pxPerMeter > 1e-4f
+                ? Mathf.Clamp(targetPxPerMeter / pxPerMeter, 1.0f, 16.0f)
+                : 2.5f;
+            zoomScaleComputed = true;
+        }
+
+        private void ApplyViewModeChrome()
+        {
+            if (circularMask != null) circularMask.enabled = followCarZoomed;
+            if (maskImage != null) maskImage.enabled = followCarZoomed;
+            if (borderRingGraphic != null) borderRingGraphic.gameObject.SetActive(followCarZoomed);
         }
 
         private Vector2 WorldToMapUv(Vector3 worldPos, bool clamp01)
@@ -443,9 +531,9 @@ namespace Aether.Hud
             float spanZ = maxZ - minZ;
             if (totalVerts < 12 || spanX < 15f || spanZ < 15f) return false;
 
-            // Aspect-matched crisp minimap canvas (max 256px)
-            const int maxRes = 256;
-            const int padPx = 14;
+            // Aspect-matched crisp minimap canvas (max 512px so zoomed 280m follow view stays sharp)
+            const int maxRes = 512;
+            const int padPx = 28;
             int innerW, innerH;
             if (spanX >= spanZ)
             {
@@ -670,6 +758,8 @@ namespace Aether.Hud
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920f, 1080f);
             scaler.matchWidthOrHeight = 0.5f;
+            if (allowTapToToggleFullMap)
+                canvasGo.AddComponent<GraphicRaycaster>();
 
             GameObject safeRoot = new GameObject("SafeArea", typeof(RectTransform));
             safeRoot.transform.SetParent(canvasGo.transform, false);
@@ -682,25 +772,66 @@ namespace Aether.Hud
             safeRt.offsetMin = Vector2.zero;
             safeRt.offsetMax = Vector2.zero;
 
-            // Background-LESS container anchored top-left inside safe area (zero dark box behind track outline!)
+            // Background-LESS square viewport container anchored top-left inside safe area
             GameObject cardGo = new GameObject("CMRT_TrackMap", typeof(RectTransform));
             cardGo.transform.SetParent(safeRoot.transform, false);
-            RectTransform cardRt = cardGo.GetComponent<RectTransform>();
-            cardRt.anchorMin = new Vector2(0f, 1f);
-            cardRt.anchorMax = new Vector2(0f, 1f);
-            cardRt.pivot = new Vector2(0.5f, 0.5f);
-            cardRt.anchoredPosition = anchoredPosition;
-            cardRt.sizeDelta = renderedMapSizePx;
+            cardRect = cardGo.GetComponent<RectTransform>();
+            cardRect.anchorMin = new Vector2(0f, 1f);
+            cardRect.anchorMax = new Vector2(0f, 1f);
+            cardRect.pivot = new Vector2(0.5f, 0.5f);
+            cardRect.anchoredPosition = anchoredPosition;
+            cardRect.sizeDelta = new Vector2(mapSizePx, mapSizePx);
 
-            // Rotatable map inner frame (pure transparent PNG outline only)
+            if (allowTapToToggleFullMap)
+            {
+                Image hitImg = cardGo.AddComponent<Image>();
+                hitImg.color = new Color(0f, 0f, 0f, 0f);
+                hitImg.raycastTarget = true;
+                Button toggleBtn = cardGo.AddComponent<Button>();
+                toggleBtn.transition = Selectable.Transition.None;
+                toggleBtn.targetGraphic = hitImg;
+                toggleBtn.onClick.AddListener(ToggleMapViewMode);
+            }
+
+            // Borderless circular clipping mask (disabled automatically in Full Track Map mode)
+            GameObject maskGo = new GameObject("MaskViewport", typeof(RectTransform));
+            maskGo.transform.SetParent(cardGo.transform, false);
+            maskViewportRect = maskGo.GetComponent<RectTransform>();
+            maskViewportRect.anchorMin = new Vector2(0.5f, 0.5f);
+            maskViewportRect.anchorMax = new Vector2(0.5f, 0.5f);
+            maskViewportRect.pivot = new Vector2(0.5f, 0.5f);
+            maskViewportRect.sizeDelta = new Vector2(mapSizePx, mapSizePx);
+
+            maskImage = maskGo.AddComponent<Image>();
+            Sprite circleMaskSp = LoadSprite("CMRT/cmrt_circle");
+            if (circleMaskSp != null)
+            {
+                maskImage.sprite = circleMaskSp;
+                maskImage.preserveAspect = true;
+            }
+            maskImage.color = Color.white;
+            maskImage.raycastTarget = false;
+            circularMask = maskGo.AddComponent<Mask>();
+            circularMask.showMaskGraphic = false;
+
+            // Rotatable & scalable pivot centered on the car (in follow mode) or track center (in full mode)
+            GameObject pivotGo = new GameObject("MapPivot", typeof(RectTransform));
+            pivotGo.transform.SetParent(maskGo.transform, false);
+            mapPivotRect = pivotGo.GetComponent<RectTransform>();
+            mapPivotRect.anchorMin = new Vector2(0.5f, 0.5f);
+            mapPivotRect.anchorMax = new Vector2(0.5f, 0.5f);
+            mapPivotRect.pivot = new Vector2(0.5f, 0.5f);
+            mapPivotRect.sizeDelta = Vector2.zero;
+            mapPivotRect.anchoredPosition = Vector2.zero;
+
+            // Pure transparent track outline image inside MapPivot
             GameObject mapGo = new GameObject("TrackOutline", typeof(RectTransform));
-            mapGo.transform.SetParent(cardGo.transform, false);
+            mapGo.transform.SetParent(pivotGo.transform, false);
             mapContainerRect = mapGo.GetComponent<RectTransform>();
             mapContainerRect.anchorMin = new Vector2(0.5f, 0.5f);
             mapContainerRect.anchorMax = new Vector2(0.5f, 0.5f);
             mapContainerRect.pivot = new Vector2(0.5f, 0.5f);
             mapContainerRect.sizeDelta = renderedMapSizePx;
-            mapContainerRect.localRotation = Quaternion.Euler(0f, 0f, mapRotationDeg);
 
             Image mapImg = mapGo.AddComponent<Image>();
             mapImg.sprite = mapSprite;
@@ -708,9 +839,21 @@ namespace Aether.Hud
             mapImg.preserveAspect = true;
             mapImg.raycastTarget = false;
 
-            // Live Player Heading Arrow (high-visibility cyan sim pointer, falls back to circle)
+            // Subtle thin vector ring around circular viewport (only visible in Zoomed Follow mode)
+            GameObject ringGo = new GameObject("BorderRing", typeof(RectTransform));
+            ringGo.transform.SetParent(cardGo.transform, false);
+            RectTransform ringRt = ringGo.GetComponent<RectTransform>();
+            ringRt.anchorMin = new Vector2(0.5f, 0.5f);
+            ringRt.anchorMax = new Vector2(0.5f, 0.5f);
+            ringRt.pivot = new Vector2(0.5f, 0.5f);
+            ringRt.sizeDelta = new Vector2(mapSizePx, mapSizePx);
+            borderRingGraphic = ringGo.AddComponent<CmrtArcGraphic>();
+            borderRingGraphic.raycastTarget = false;
+            borderRingGraphic.SetArc(0f, 360f, 1.8f, new Color(1f, 1f, 1f, 0.24f), 96);
+
+            // Live Player Heading Arrow (always on top of the outline, locked at center in Zoomed Follow mode)
             GameObject dotGo = new GameObject("PlayerMarker", typeof(RectTransform));
-            dotGo.transform.SetParent(mapGo.transform, false);
+            dotGo.transform.SetParent(cardGo.transform, false);
             playerDotRect = dotGo.GetComponent<RectTransform>();
             playerDotRect.anchorMin = new Vector2(0.5f, 0.5f);
             playerDotRect.anchorMax = new Vector2(0.5f, 0.5f);
@@ -724,16 +867,19 @@ namespace Aether.Hud
                 dotImg.sprite = arrowSp;
                 dotImg.preserveAspect = true;
             }
-            else
+            else if (circleMaskSp != null)
             {
-                Sprite circleSp = LoadSprite("CMRT/cmrt_circle");
-                if (circleSp != null) dotImg.sprite = circleSp;
+                dotImg.sprite = circleMaskSp;
             }
             dotImg.color = new Color(0.00f, 0.88f, 0.78f, 1f);
             dotImg.raycastTarget = false;
             Outline dotOutline = dotGo.AddComponent<Outline>();
             dotOutline.effectColor = new Color(0f, 0f, 0f, 0.85f);
             dotOutline.effectDistance = new Vector2(1.2f, -1.2f);
+
+            zoomScaleComputed = false;
+            hasInitPivotAngle = false;
+            ApplyViewModeChrome();
         }
 
         private Sprite LoadSprite(string resourcePath)
