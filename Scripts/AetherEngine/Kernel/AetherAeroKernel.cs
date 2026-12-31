@@ -144,8 +144,8 @@ namespace Aether.Kernel
             float sinBeta = MathF.Sin(AetherMath.Clamp(aeroYawRad, -0.65f, 0.65f));
             float sideAreaCyA = cfg.HasActiveAero ? 0.65f : 0.86f;
             float sideForceLocalN = AetherMath.Sanitize(-qTotal * sideAreaCyA * sinBeta);
-            // Center of lateral aero pressure sits ~0.38m behind CoM -> planted high-speed stability while still allowing controlled slip
-            float yawMomentArmM = cfg.HasActiveAero ? 0.38f : 0.32f;
+            // Center of lateral aero pressure sits ~0.44m behind CoM -> planted high-speed stability while still allowing controlled slip
+            float yawMomentArmM = cfg.HasActiveAero ? 0.44f : 0.32f;
             float yawTorqueLocalNm = AetherMath.Sanitize(-sideForceLocalN * yawMomentArmM);
 
             float sumDf = totalFront + totalRear;

@@ -131,7 +131,7 @@ namespace Aether.Kernel
                 DefaultAssistStrength = 1.0f,
                 ForgivingAssistStrength = 1.0f,
                 AbsTrailBrakeCorneringFactor = 0.38f,
-                TcOffTrackMinThrottleFloor = 0.55f,
+                TcOffTrackMinThrottleFloor = 0.35f,
                 OffTrackSpeedDragScale = 1.0f,
 
                 DryMassKg = dryMassKg,

@@ -36,8 +36,11 @@ namespace Aether.Kernel
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static CompoundSpec GetCompoundSpec(CompoundKind compound, bool isRear)
         {
-            // Firm planted grip balance: avoids unnecessary skidding while keeping pushed slides & trail-brake rotation alive
-            float rearBoost = isRear ? 1.032f : 1.020f;
+            // Firm planted grip balance: subtle +5% F1 grip bump with slightly stronger rear bias; GT3 unchanged
+            bool isGt3Compound = compound == CompoundKind.Gt3DryDhe || compound == CompoundKind.Gt3WetWhb;
+            float rearBoost = isGt3Compound
+                ? (isRear ? 1.032f : 1.020f)
+                : (isRear ? 1.092f : 1.070f);
             float kVert = isRear ? 328000f : 302000f;
 
             switch (compound)

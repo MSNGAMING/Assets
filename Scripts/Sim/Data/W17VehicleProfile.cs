@@ -41,11 +41,11 @@ namespace Aether.Driving
         public bool autoActiveAeroOnStraights = true;
         [Min(0f)] public float zModeFrontWingClA = 1.14f;
         [Min(0f)] public float zModeFloorClA = 1.64f;
-        [Min(0f)] public float zModeRearWingClA = 1.30f;
+        [Min(0f)] public float zModeRearWingClA = 1.46f;
         [Min(0f)] public float zModeDragCdA = 0.89f;
         [Min(0f)] public float xModeFrontWingClA = 0.56f;
         [Min(0f)] public float xModeFloorClA = 1.64f; // Venturi floor remains sealed in X-mode (front & rear flaps open)
-        [Min(0f)] public float xModeRearWingClA = 0.46f;
+        [Min(0f)] public float xModeRearWingClA = 0.58f;
         [Min(0f)] public float xModeDragCdA = 0.47f;
 
         [Header("2026 50/50 Powertrain, E-Diff & Brakes")]
