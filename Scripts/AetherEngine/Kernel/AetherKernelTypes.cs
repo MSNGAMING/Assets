@@ -105,6 +105,149 @@ namespace Aether.Kernel
         }
     }
 
+    /// <summary>
+    /// Zero-allocation blittable 16-sample engine torque lookup table (Nm vs RPM)
+    /// used by AetherAcCarDataCompiler when importing Assetto Corsa power.lut files.
+    /// </summary>
+    [Serializable]
+    public struct TorqueCurveLut16
+    {
+        public float MinRpm;
+        public float MaxRpm;
+        public float S0, S1, S2, S3;
+        public float S4, S5, S6, S7;
+        public float S8, S9, S10, S11;
+        public float S12, S13, S14, S15;
+
+        public float this[int idx]
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get
+            {
+                switch (idx)
+                {
+                    case 0: return S0;
+                    case 1: return S1;
+                    case 2: return S2;
+                    case 3: return S3;
+                    case 4: return S4;
+                    case 5: return S5;
+                    case 6: return S6;
+                    case 7: return S7;
+                    case 8: return S8;
+                    case 9: return S9;
+                    case 10: return S10;
+                    case 11: return S11;
+                    case 12: return S12;
+                    case 13: return S13;
+                    case 14: return S14;
+                    default: return S15;
+                }
+            }
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            set
+            {
+                switch (idx)
+                {
+                    case 0: S0 = value; break;
+                    case 1: S1 = value; break;
+                    case 2: S2 = value; break;
+                    case 3: S3 = value; break;
+                    case 4: S4 = value; break;
+                    case 5: S5 = value; break;
+                    case 6: S6 = value; break;
+                    case 7: S7 = value; break;
+                    case 8: S8 = value; break;
+                    case 9: S9 = value; break;
+                    case 10: S10 = value; break;
+                    case 11: S11 = value; break;
+                    case 12: S12 = value; break;
+                    case 13: S13 = value; break;
+                    case 14: S14 = value; break;
+                    default: S15 = value; break;
+                }
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public float EvaluateNm(float rpm)
+        {
+            float span = MaxRpm - MinRpm;
+            if (span <= 1e-3f) return S0;
+            float u = AetherMath.Clamp01((rpm - MinRpm) / span) * 15f;
+            int i0 = (int)MathF.Floor(u);
+            if (i0 >= 15) return S15;
+            float t = u - i0;
+            return AetherMath.Lerp(this[i0], this[i0 + 1], t);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public float EvaluatePowerKw(float rpm)
+        {
+            float nm = EvaluateNm(rpm);
+            return (nm * rpm * AetherMath.TwoPi) / 60000f;
+        }
+    }
+
+    /// <summary>
+    /// Zero-allocation blittable reverse + 8 forward gear ratios table
+    /// used by AetherAcCarDataCompiler when importing Assetto Corsa drivetrain.ini files.
+    /// </summary>
+    [Serializable]
+    public struct GearRatios8
+    {
+        public float Reverse;
+        public float G1;
+        public float G2;
+        public float G3;
+        public float G4;
+        public float G5;
+        public float G6;
+        public float G7;
+        public float G8;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void SetForwardRatio(int gear, float ratio)
+        {
+            switch (gear)
+            {
+                case 1: G1 = ratio; break;
+                case 2: G2 = ratio; break;
+                case 3: G3 = ratio; break;
+                case 4: G4 = ratio; break;
+                case 5: G5 = ratio; break;
+                case 6: G6 = ratio; break;
+                case 7: G7 = ratio; break;
+                case 8: G8 = ratio; break;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public float GetForwardRatio(int gear)
+        {
+            switch (gear)
+            {
+                case 1: return G1;
+                case 2: return G2;
+                case 3: return G3;
+                case 4: return G4;
+                case 5: return G5;
+                case 6: return G6;
+                case 7: return G7;
+                case 8: return G8;
+                default: return 0f;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public float GetRatio(int gear)
+        {
+            if (gear == -1) return Reverse;
+            if (gear == 0) return 0f;
+            return GetForwardRatio(gear);
+        }
+    }
+
     /// <summary>Driver inputs sampled once per physics step.</summary>
     [Serializable]
     public struct DriverControlInput
@@ -487,6 +630,10 @@ namespace Aether.Kernel
         public float MaxMgukHarvestKw;       // 350 kW
         public float BatteryCapacityMj;      // 4.0 MJ
         public float FinalDriveRatio;
+        public bool HasCustomTorqueCurve;
+        public TorqueCurveLut16 CustomTorqueCurve;
+        public bool HasCustomGearRatios;
+        public GearRatios8 CustomGearRatios;
         public float MaxFrontBrakeTorqueNm;
         public float MaxRearBrakeTorqueNm;
         public float BrakeBiasFront01;
