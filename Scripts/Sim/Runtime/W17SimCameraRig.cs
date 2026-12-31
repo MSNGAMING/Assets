@@ -51,6 +51,27 @@ namespace Aether.Sim
             isChildOfVehicle = vehiclePhysics != null && transform.IsChildOf(vehiclePhysics.transform);
         }
 
+        public void ApplyCameraMount(Vector3 localPosition, Quaternion localRotation, float fovDeg)
+        {
+            baseLocalPos = localPosition;
+            baseLocalRot = localRotation;
+            transform.localPosition = localPosition;
+            transform.localRotation = localRotation;
+
+            smoothedOffset = Vector3.zero;
+            smoothedLookYaw = 0f;
+            smoothedHorizonPitch = 0f;
+            smoothedHorizonRoll = 0f;
+            shiftImpulseZ = 0f;
+
+            if (cam == null) cam = GetComponent<Camera>();
+            if (fovDeg > 5f)
+            {
+                baseFov = Mathf.Clamp(fovDeg, 20f, 120f);
+                if (cam != null) cam.fieldOfView = baseFov;
+            }
+        }
+
         private void Awake()
         {
             cam = GetComponent<Camera>();
