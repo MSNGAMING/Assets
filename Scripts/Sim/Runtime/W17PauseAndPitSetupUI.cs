@@ -73,6 +73,8 @@ namespace Aether.Driving
         private Text liveTelemetrySummaryText;
         private Text weatherCycleLabel;
         private Text hudCycleLabel;
+        private Text trackLimitsToggleLabel;
+        private W17TrackLimitsMonitor trackLimitsMonitor;
         private Text compoundBtnLabel;
         private Text blanketsBtnLabel;
         private Text activeAeroBtnLabel;
@@ -388,15 +390,15 @@ namespace Aether.Driving
             pauseMenuRoot = CreateBox(canvasGo.transform, "PauseOverlay", Vector2.zero, Vector2.one, ColOverlay);
             GameObject pauseSafe = CreateBox(pauseMenuRoot.transform, "PauseSafe", safeRt.anchorMin, safeRt.anchorMax, Color.clear);
 
-            GameObject leftMenu = CreateFramedPanel(pauseSafe.transform, "PauseList", new Vector2(0.16f, 0.22f), new Vector2(0.45f, 0.78f));
-            CreateSectionHeader(leftMenu.transform, "PAUSED", 0.87f, 1f);
+            GameObject leftMenu = CreateFramedPanel(pauseSafe.transform, "PauseList", new Vector2(0.16f, 0.18f), new Vector2(0.45f, 0.82f));
+            CreateSectionHeader(leftMenu.transform, "PAUSED", 0.88f, 1f);
 
             CreateFlatButton(leftMenu.transform, "ResumeBtn", "RESUME", boldFont, 19, ColAccent, Color.white,
-                new Vector2(0.05f, 0.73f), new Vector2(0.95f, 0.835f), () => SetPaused(false), out _, out _);
+                new Vector2(0.05f, 0.755f), new Vector2(0.95f, 0.845f), () => SetPaused(false), out _, out _);
             CreateFlatButton(leftMenu.transform, "PitBtn", "CAR SETUP", boldFont, 18, ColRow, ColText,
-                new Vector2(0.05f, 0.60f), new Vector2(0.95f, 0.705f), OpenPitSetup, out _, out _);
+                new Vector2(0.05f, 0.642f), new Vector2(0.95f, 0.732f), OpenPitSetup, out _, out _);
             CreateFlatButton(leftMenu.transform, "HudBtn", "HUD: CMRT ESSENTIAL", boldFont, 18, ColRow, ColText,
-                new Vector2(0.05f, 0.47f), new Vector2(0.95f, 0.575f), () =>
+                new Vector2(0.05f, 0.529f), new Vector2(0.95f, 0.619f), () =>
                 {
                     if (multiHud == null) multiHud = FindAnyObjectByType<W17MultiHudManager>();
                     if (multiHud != null)
@@ -410,7 +412,7 @@ namespace Aether.Driving
                     RefreshLabelsAndTelemetry();
                 }, out _, out hudCycleLabel);
             CreateFlatButton(leftMenu.transform, "WeatherBtn", "WEATHER: DRY", boldFont, 18, ColRow, ColText,
-                new Vector2(0.05f, 0.34f), new Vector2(0.95f, 0.445f), () =>
+                new Vector2(0.05f, 0.416f), new Vector2(0.95f, 0.506f), () =>
                 {
                     session.selectedWeather = (TrackWeatherPreset)(((int)session.selectedWeather + 1) % 3);
                     if (weatherController != null) weatherController.SetWeatherPreset(session.selectedWeather);
@@ -418,13 +420,27 @@ namespace Aether.Driving
                     SyncWorkingSetupFromCar();
                     RefreshLabelsAndTelemetry();
                 }, out _, out weatherCycleLabel);
+            CreateFlatButton(leftMenu.transform, "TrackLimitsBtn", "TRACK LIMITS: ON", boldFont, 18, ColRow, ColText,
+                new Vector2(0.05f, 0.303f), new Vector2(0.95f, 0.393f), () =>
+                {
+                    if (trackLimitsMonitor == null) trackLimitsMonitor = FindAnyObjectByType<W17TrackLimitsMonitor>();
+                    bool cur = trackLimitsMonitor != null
+                        ? trackLimitsMonitor.TrackLimitsEnabled
+                        : W17TrackLimitsMonitor.GetSavedTrackLimitsEnabled();
+                    bool next = !cur;
+                    if (trackLimitsMonitor != null)
+                        trackLimitsMonitor.SetTrackLimitsEnabled(next);
+                    else
+                        W17TrackLimitsMonitor.SaveTrackLimitsEnabled(next);
+                    RefreshLabelsAndTelemetry();
+                }, out _, out trackLimitsToggleLabel);
             CreateFlatButton(leftMenu.transform, "RestartBtn", "RESTART", boldFont, 18, ColRow, ColText,
-                new Vector2(0.05f, 0.21f), new Vector2(0.95f, 0.315f), () => session.RestartCurrentSession(), out _, out _);
+                new Vector2(0.05f, 0.190f), new Vector2(0.95f, 0.280f), () => session.RestartCurrentSession(), out _, out _);
             CreateFlatButton(leftMenu.transform, "ExitBtn", "MAIN MENU", boldFont, 18, ColDanger, ColText,
-                new Vector2(0.05f, 0.06f), new Vector2(0.95f, 0.165f), () => session.ReturnToMainMenu(), out _, out _);
+                new Vector2(0.05f, 0.055f), new Vector2(0.95f, 0.145f), () => session.ReturnToMainMenu(), out _, out _);
 
-            GameObject rightInfo = CreateFramedPanel(pauseSafe.transform, "TelemetryInfo", new Vector2(0.47f, 0.22f), new Vector2(0.84f, 0.78f));
-            CreateSectionHeader(rightInfo.transform, "SESSION INFO", 0.87f, 1f);
+            GameObject rightInfo = CreateFramedPanel(pauseSafe.transform, "TelemetryInfo", new Vector2(0.47f, 0.18f), new Vector2(0.84f, 0.82f));
+            CreateSectionHeader(rightInfo.transform, "SESSION INFO", 0.88f, 1f);
             liveTelemetrySummaryText = CreateText(rightInfo.transform, "Summary", "", mediumFont, 19, ColText, TextAnchor.UpperLeft,
                 new Vector2(0.05f, 0.06f), new Vector2(0.95f, 0.83f));
 
@@ -664,6 +680,11 @@ namespace Aether.Driving
 
         private void RefreshLabelsAndTelemetry()
         {
+            if (trackLimitsMonitor == null) trackLimitsMonitor = FindAnyObjectByType<W17TrackLimitsMonitor>();
+            bool trackLimitsOn = trackLimitsMonitor != null
+                ? trackLimitsMonitor.TrackLimitsEnabled
+                : W17TrackLimitsMonitor.GetSavedTrackLimitsEnabled();
+
             if (liveTelemetrySummaryText != null)
             {
                 if (lapTimer == null) lapTimer = LapTimer.SelectBestLapTimer();
@@ -675,14 +696,15 @@ namespace Aether.Driving
                 string cmp = TireThermalParameters.GetCompoundShortName(workingSetup.compound);
 
                 liveTelemetrySummaryText.text =
-                    $"LAP:        {curLap}\n" +
-                    $"BEST:       {bestLap}\n" +
-                    $"STATUS:     {validStr}\n\n" +
-                    $"MODE:       {workingSetup.handlingTier}\n" +
-                    $"TYRES:      {cmp}\n" +
-                    $"FUEL:       {fuel:F1} kg\n" +
-                    $"BATTERY:    {soc}%  ({workingSetup.ersMode})\n" +
-                    $"BRAKES:     {workingSetup.brakeBiasFrontPercent:F1}% Front";
+                    $"LAP:          {curLap}\n" +
+                    $"BEST:         {bestLap}\n" +
+                    $"STATUS:       {validStr}\n" +
+                    $"TRACK LIMITS: {(trackLimitsOn ? "ON" : "OFF")}\n\n" +
+                    $"MODE:         {workingSetup.handlingTier}\n" +
+                    $"TYRES:        {cmp}\n" +
+                    $"FUEL:         {fuel:F1} kg\n" +
+                    $"BATTERY:      {soc}%  ({workingSetup.ersMode})\n" +
+                    $"BRAKES:       {workingSetup.brakeBiasFrontPercent:F1}% Front";
             }
 
             if (hudCycleLabel != null)
@@ -691,6 +713,7 @@ namespace Aether.Driving
                 hudCycleLabel.text = "HUD: " + W17MultiHudManager.GetStyleDisplayName(st);
             }
             if (weatherCycleLabel != null) weatherCycleLabel.text = $"WEATHER: {session.selectedWeather.ToString().ToUpperInvariant()}";
+            if (trackLimitsToggleLabel != null) trackLimitsToggleLabel.text = $"TRACK LIMITS: {(trackLimitsOn ? "ON" : "OFF")}";
 
             string cmpShort = TireThermalParameters.GetCompoundShortName(workingSetup.compound);
             string blanketsTxt = $"BLANKETS: {(workingSetup.tyreBlankets ? "ON" : "OFF")}";

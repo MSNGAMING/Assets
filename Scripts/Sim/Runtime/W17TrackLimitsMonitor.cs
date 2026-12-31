@@ -14,6 +14,10 @@ namespace Aether.Driving
     [DisallowMultipleComponent]
     public sealed class W17TrackLimitsMonitor : MonoBehaviour
     {
+        public const string PrefsKeyTrackLimitsEnabled = "Aether_TrackLimitsEnabled";
+        private const float DefaultPillOffsetBelowTopY = -96f; // CMRT_DeltaBar spans -44..-88 at hudScale=1.0 -> 8px gap
+        private const float DeltaBarGapPx = 8f;
+
         [Header("Core References (Auto-wired)")]
         [SerializeField] private AetherVehiclePhysics vehiclePhysics;
         [SerializeField] private LapTimer lapTimer;
@@ -34,12 +38,46 @@ namespace Aether.Driving
         private Text bannerTitleText;
         private Text bannerSubText;
         private GameObject invalidPillGo;
+        private RectTransform invalidPillRect;
+        private RectTransform cmrtDeltaBarRect;
+        private float lastPillOffsetY = float.NaN;
+        private bool deltaBarSearchDone;
         private float bannerTimerS;
 
         private bool lapTimerSearchDone;
 
+        public bool TrackLimitsEnabled => enforceTrackLimits;
+
+        public static bool GetSavedTrackLimitsEnabled()
+        {
+            return PlayerPrefs.GetInt(PrefsKeyTrackLimitsEnabled, 1) != 0;
+        }
+
+        public static void SaveTrackLimitsEnabled(bool enabled)
+        {
+            PlayerPrefs.SetInt(PrefsKeyTrackLimitsEnabled, enabled ? 1 : 0);
+            PlayerPrefs.Save();
+        }
+
+        public void SetTrackLimitsEnabled(bool enabled)
+        {
+            enforceTrackLimits = enabled;
+            SaveTrackLimitsEnabled(enabled);
+
+            if (!enabled)
+            {
+                offTrackAccumS = 0f;
+                invalidateNextLapQueued = false;
+                bannerTimerS = 0f;
+                if (bannerGroup != null) bannerGroup.alpha = 0f;
+                if (invalidPillGo != null && invalidPillGo.activeSelf)
+                    invalidPillGo.SetActive(false);
+            }
+        }
+
         private void Awake()
         {
+            enforceTrackLimits = GetSavedTrackLimitsEnabled();
             if (vehiclePhysics == null)
                 vehiclePhysics = GetComponent<AetherVehiclePhysics>(); if (vehiclePhysics == null) vehiclePhysics = FindAnyObjectByType<AetherVehiclePhysics>();
             if (lapTimer == null)
@@ -94,6 +132,8 @@ namespace Aether.Driving
                 bool showPill = lapTimer.RaceStarted && !lapTimer.IsCurrentLapValid;
                 if (invalidPillGo.activeSelf != showPill)
                     invalidPillGo.SetActive(showPill);
+                if (showPill)
+                    UpdateInvalidPillPlacementBelowDeltaBar();
             }
 
             if (!lapTimer.RaceStarted || vehiclePhysics.SpeedKph < minimumCheckSpeedKph)
@@ -148,24 +188,56 @@ namespace Aether.Driving
 
         private void ShowBanner(string title, string subtitle)
         {
-            if (bannerTitleText != null) bannerTitleText.text = title;
-            if (bannerSubText != null) bannerSubText.text = subtitle;
-            bannerTimerS = bannerDisplaySeconds;
+            // Big flash banner intentionally suppressed: show persistent INVALID LAP pill cleanly below CMRT_DeltaBar only.
+            bannerTimerS = 0f;
+            if (bannerGroup != null) bannerGroup.alpha = 0f;
+        }
+
+        private void UpdateInvalidPillPlacementBelowDeltaBar()
+        {
+            if (invalidPillRect == null) return;
+
+            if (cmrtDeltaBarRect == null && !deltaBarSearchDone)
+            {
+                deltaBarSearchDone = true;
+                CmrtEssentialHudController hud = FindAnyObjectByType<CmrtEssentialHudController>();
+                if (hud != null)
+                {
+                    Transform del = hud.transform.Find("SafeArea/CMRT_DeltaBar");
+                    if (del == null)
+                    {
+                        foreach (RectTransform rt in hud.GetComponentsInChildren<RectTransform>(true))
+                        {
+                            if (rt != null && rt.name == "CMRT_DeltaBar")
+                            {
+                                del = rt;
+                                break;
+                            }
+                        }
+                    }
+                    if (del != null) cmrtDeltaBarRect = del as RectTransform;
+                }
+            }
+
+            float targetY = DefaultPillOffsetBelowTopY;
+            if (cmrtDeltaBarRect != null && cmrtDeltaBarRect.gameObject.activeInHierarchy)
+            {
+                float bottomY = cmrtDeltaBarRect.anchoredPosition.y - (cmrtDeltaBarRect.rect.height * cmrtDeltaBarRect.localScale.y);
+                targetY = bottomY - DeltaBarGapPx;
+            }
+
+            if (float.IsNaN(lastPillOffsetY) || Mathf.Abs(targetY - lastPillOffsetY) > 0.5f)
+            {
+                lastPillOffsetY = targetY;
+                invalidPillRect.anchoredPosition = new Vector2(0f, targetY);
+            }
         }
 
         private void UpdateBannerFade(float dt)
         {
-            if (bannerGroup == null) return;
-            if (bannerTimerS > 0f)
-            {
-                bannerTimerS -= dt;
-                float alpha = bannerTimerS < 0.45f ? Mathf.Clamp01(bannerTimerS / 0.45f) : 1f;
-                bannerGroup.alpha = alpha;
-            }
-            else if (bannerGroup.alpha > 0f)
-            {
+            if (bannerGroup != null && bannerGroup.alpha > 0f)
                 bannerGroup.alpha = 0f;
-            }
+            bannerTimerS = 0f;
         }
 
         private void BuildBannerUi()
@@ -192,51 +264,16 @@ namespace Aether.Driving
             safeRt.offsetMax = Vector2.zero;
 
             Font bold = CmrtHudTheme.ArchivoBoldFont;
-            Font med = CmrtHudTheme.ArchivoMediumFont;
 
-            // Center-top warning banner
-            GameObject bannerGo = new GameObject("TrackLimitsBanner");
-            bannerGo.transform.SetParent(safeRoot.transform, false);
-            RectTransform rt = bannerGo.AddComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0.32f, 0.865f);
-            rt.anchorMax = new Vector2(0.68f, 0.945f);
-            rt.offsetMin = Vector2.zero;
-            rt.offsetMax = Vector2.zero;
-
-            Image bg = bannerGo.AddComponent<Image>();
-            bg.color = new Color(0.08f, 0.04f, 0.05f, 0.90f);
-            bg.raycastTarget = false;
-
-            bannerGroup = bannerGo.AddComponent<CanvasGroup>();
-            bannerGroup.alpha = 0f;
-            bannerGroup.blocksRaycasts = false;
-            bannerGroup.interactable = false;
-
-            // Red top stripe
-            GameObject stripe = new GameObject("RedStripe");
-            stripe.transform.SetParent(bannerGo.transform, false);
-            RectTransform srt = stripe.AddComponent<RectTransform>();
-            srt.anchorMin = new Vector2(0f, 0.92f);
-            srt.anchorMax = new Vector2(1f, 1f);
-            srt.offsetMin = Vector2.zero;
-            srt.offsetMax = Vector2.zero;
-            Image simg = stripe.AddComponent<Image>();
-            simg.color = new Color(0.95f, 0.20f, 0.24f, 1f);
-            simg.raycastTarget = false;
-
-            bannerTitleText = CreateBannerText(bannerGo.transform, "Title", "", bold, 24,
-                new Color(1f, 0.28f, 0.30f, 1f), new Vector2(0.03f, 0.44f), new Vector2(0.97f, 0.90f));
-            bannerSubText = CreateBannerText(bannerGo.transform, "Sub", "", med, 17,
-                new Color(0.92f, 0.94f, 0.96f, 0.92f), new Vector2(0.03f, 0.08f), new Vector2(0.97f, 0.46f));
-
-            // Small persistent red INVALID badge while on an invalidated lap (clear of notches/Dynamic Island)
+            // Persistent red INVALID LAP badge anchored directly below CMRT_DeltaBar (top-center, 8px gap)
             invalidPillGo = new GameObject("InvalidLapPill");
             invalidPillGo.transform.SetParent(safeRoot.transform, false);
-            RectTransform prt = invalidPillGo.AddComponent<RectTransform>();
-            prt.anchorMin = new Vector2(0.44f, 0.89f);
-            prt.anchorMax = new Vector2(0.56f, 0.925f);
-            prt.offsetMin = Vector2.zero;
-            prt.offsetMax = Vector2.zero;
+            invalidPillRect = invalidPillGo.AddComponent<RectTransform>();
+            invalidPillRect.anchorMin = new Vector2(0.5f, 1f);
+            invalidPillRect.anchorMax = new Vector2(0.5f, 1f);
+            invalidPillRect.pivot = new Vector2(0.5f, 1f);
+            invalidPillRect.sizeDelta = new Vector2(176f, 30f);
+            invalidPillRect.anchoredPosition = new Vector2(0f, DefaultPillOffsetBelowTopY);
             Image pbg = invalidPillGo.AddComponent<Image>();
             pbg.color = new Color(0.86f, 0.14f, 0.18f, 0.92f);
             pbg.raycastTarget = false;
