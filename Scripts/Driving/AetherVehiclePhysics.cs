@@ -435,6 +435,7 @@ namespace Aether.Driving
         public float ErsLapHarvestedMj => kernel.State.LapHarvestedMj;
         public float ErsLapDeployedMj => lapDeployedMj;
         public float PlankWearMm => kernel.State.Damage.PlankWearMm;
+        public CarDamageState Damage => kernel.State.Damage;
         public float ClutchSlipFraction => 1f - kernel.State.ClutchEngagement01;
         public float MaxWheelAquaplaneFraction
         {

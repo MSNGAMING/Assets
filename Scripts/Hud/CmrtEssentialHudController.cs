@@ -3,6 +3,7 @@ using System.Globalization;
 using UnityEngine;
 using UnityEngine.UI;
 using Aether.Driving;
+using Aether.Kernel;
 
 namespace Aether.Hud
 {
@@ -28,6 +29,7 @@ namespace Aether.Hud
         [SerializeField] private bool showSectorsAndLaps = true;
         [SerializeField] private bool showClockPill = true;
         [SerializeField] private bool showProximityRadar = true;
+        [SerializeField] private bool showDamageIndicator = true;
         [SerializeField] private bool showW17F1Strip = true;
         [SerializeField] private bool showMph;
 
@@ -125,6 +127,31 @@ namespace Aether.Hud
         private float radarScanTimer;
         private bool opponentTagAvailable = true;
         private Transform[] cachedOpponents = Array.Empty<Transform>();
+
+        // Car damage indicator refs (top-right below CMRT_Sectors, auto-show above 5%)
+        private CanvasGroup damageGroup;
+        private Text damagePercentText;
+        private Image damageFrontWingLeft;
+        private Image damageFrontWingRight;
+        private Image damageRearWing;
+        private Image damageFloorPlank;
+        private readonly Image[] damageSuspImages = new Image[4];
+        private readonly Image[] damageWheelImages = new Image[4];
+        private int lastDamagePctInt = -1;
+        private int lastDmgFwLState = -1;
+        private int lastDmgFwRState = -1;
+        private int lastDmgRwState = -1;
+        private int lastDmgFloorState = -1;
+        private readonly int[] lastDmgSuspState = { -1, -1, -1, -1 };
+        private readonly int[] lastDmgWheelState = { -1, -1, -1, -1 };
+        private static readonly string[] DamagePctStrings = BuildDamagePctStrings();
+
+        private static string[] BuildDamagePctStrings()
+        {
+            string[] arr = new string[101];
+            for (int i = 0; i <= 100; i++) arr[i] = i.ToString(CultureInfo.InvariantCulture) + "%";
+            return arr;
+        }
 
         // Zero-GC string caches
         private int lastSpeedInt = int.MinValue;
@@ -243,6 +270,7 @@ namespace Aether.Hud
             if (showSectorsAndLaps) BuildSectorsWidget(safeAreaRoot);
             if (showClockPill) BuildClockWidget(safeAreaRoot);
             if (showProximityRadar) BuildRadarWidget(safeAreaRoot);
+            if (showDamageIndicator) BuildDamageWidget(safeAreaRoot);
 
             ApplySafeArea();
             uiBuilt = true;
@@ -409,6 +437,20 @@ namespace Aether.Hud
                 radarRightWarning = FindComp<Image>(rad, "RightWarn");
             }
 
+            // Car Damage Indicator (auto-add cleanly onto existing saved scenes without rebuilding other widgets)
+            if (showDamageIndicator)
+            {
+                Transform dmg = root.Find("CMRT_Damage");
+                if (dmg != null)
+                {
+                    BindDamageWidget(dmg);
+                }
+                else
+                {
+                    BuildDamageWidget(safeAreaRoot);
+                }
+            }
+
             return true;
         }
 
@@ -449,6 +491,7 @@ namespace Aether.Hud
             if (showSectorsAndLaps && currentLapText != null) UpdateSectors();
             if (showClockPill && clockText != null) UpdateClock(Time.unscaledDeltaTime);
             if (showProximityRadar && radarGroup != null && Time.timeScale > 0.01f) UpdateRadar(dt);
+            if (showDamageIndicator && damageGroup != null) UpdateDamageIndicator(dt);
         }
 
         private void ApplySafeArea()
@@ -1717,6 +1760,199 @@ namespace Aether.Hud
             GameObject go = new GameObject(name, typeof(RectTransform));
             go.transform.SetParent(parent, false);
             return (RectTransform)go.transform;
+        }
+
+        // =========================================================================
+        // 8. CMRT CAR DAMAGE INDICATOR (Top-Right below CMRT_Sectors, Auto-Show)
+        // =========================================================================
+        private static readonly Color DmgCleanColor  = new Color(0.28f, 0.72f, 0.42f, 0.65f);
+        private static readonly Color DmgOrangeColor = new Color(1.00f, 0.48f, 0.12f, 1.00f);
+        private static readonly Color DmgBodyColor   = new Color(0.86f, 0.89f, 0.94f, 0.28f);
+        private static readonly Color DmgWheelClean  = new Color(0.75f, 0.78f, 0.82f, 0.55f);
+
+        private void BuildDamageWidget(Transform parent)
+        {
+            if (parent == null) return;
+            RectTransform root = CreateRect("CMRT_Damage", parent);
+            root.anchorMin = new Vector2(1f, 1f);
+            root.anchorMax = new Vector2(1f, 1f);
+            root.pivot = new Vector2(1f, 1f);
+            root.sizeDelta = new Vector2(128f, 152f);
+            root.anchoredPosition = new Vector2(-36f, -132f);
+            root.localScale = Vector3.one * hudScale;
+
+            CmrtPillGraphic bg = root.gameObject.AddComponent<CmrtPillGraphic>();
+            bg.Configure(8f, CmrtHudTheme.DarkBg);
+            bg.raycastTarget = false;
+
+            damageGroup = root.gameObject.AddComponent<CanvasGroup>();
+            damageGroup.alpha = 0f;
+            damageGroup.blocksRaycasts = false;
+            damageGroup.interactable = false;
+
+            CreateCrispText("DmgLbl", root, "DMG", CmrtHudTheme.ArchivoBoldFont, 11, TextAnchor.MiddleLeft, CmrtHudTheme.TextGray, 10f, -6f, 48f, 18f);
+            damagePercentText = CreateCrispText("DmgPct", root, "0%", CmrtHudTheme.ArchivoBoldFont, 12, TextAnchor.MiddleRight, CmrtHudTheme.White, 64f, -6f, 54f, 18f);
+
+            // Top-down F1 silhouette
+            damageFrontWingLeft  = CreateDmgPart(root, "Dmg_FWL",     20f,  -34f, 36f, 11f, DmgCleanColor);
+            damageFrontWingRight = CreateDmgPart(root, "Dmg_FWR",     72f,  -34f, 36f, 11f, DmgCleanColor);
+            CreateDmgPart(root,                        "Dmg_Nose",    57f,  -31f, 14f, 28f, DmgBodyColor);
+
+            damageSuspImages[0]  = CreateDmgPart(root, "Dmg_SuspFL",  36f,  -54f, 21f,  5f, DmgCleanColor);
+            damageSuspImages[1]  = CreateDmgPart(root, "Dmg_SuspFR",  71f,  -54f, 21f,  5f, DmgCleanColor);
+            damageWheelImages[0] = CreateDmgPart(root, "Dmg_WheelFL", 22f,  -46f, 14f, 24f, DmgWheelClean);
+            damageWheelImages[1] = CreateDmgPart(root, "Dmg_WheelFR", 92f,  -46f, 14f, 24f, DmgWheelClean);
+
+            damageFloorPlank     = CreateDmgPart(root, "Dmg_Floor",   44f,  -60f, 40f, 50f, DmgCleanColor);
+            CreateDmgPart(root,                        "Dmg_Body",    56f,  -58f, 16f, 54f, DmgBodyColor);
+
+            damageSuspImages[2]  = CreateDmgPart(root, "Dmg_SuspRL",  37f, -112f, 19f,  5f, DmgCleanColor);
+            damageSuspImages[3]  = CreateDmgPart(root, "Dmg_SuspRR",  72f, -112f, 19f,  5f, DmgCleanColor);
+            damageWheelImages[2] = CreateDmgPart(root, "Dmg_WheelRL", 21f, -102f, 16f, 26f, DmgWheelClean);
+            damageWheelImages[3] = CreateDmgPart(root, "Dmg_WheelRR", 91f, -102f, 16f, 26f, DmgWheelClean);
+
+            damageRearWing       = CreateDmgPart(root, "Dmg_RW",      36f, -130f, 56f, 12f, DmgCleanColor);
+
+            lastDamagePctInt = -1;
+            lastDmgFwLState = -1;
+            lastDmgFwRState = -1;
+            lastDmgRwState = -1;
+            lastDmgFloorState = -1;
+            for (int i = 0; i < 4; i++)
+            {
+                lastDmgSuspState[i] = -1;
+                lastDmgWheelState[i] = -1;
+            }
+        }
+
+        private void BindDamageWidget(Transform dmg)
+        {
+            damageGroup = dmg.GetComponent<CanvasGroup>();
+            damagePercentText = FindComp<Text>(dmg, "DmgPct");
+            damageFrontWingLeft = FindComp<Image>(dmg, "Dmg_FWL");
+            damageFrontWingRight = FindComp<Image>(dmg, "Dmg_FWR");
+            damageRearWing = FindComp<Image>(dmg, "Dmg_RW");
+            damageFloorPlank = FindComp<Image>(dmg, "Dmg_Floor");
+            damageSuspImages[0] = FindComp<Image>(dmg, "Dmg_SuspFL");
+            damageSuspImages[1] = FindComp<Image>(dmg, "Dmg_SuspFR");
+            damageSuspImages[2] = FindComp<Image>(dmg, "Dmg_SuspRL");
+            damageSuspImages[3] = FindComp<Image>(dmg, "Dmg_SuspRR");
+            damageWheelImages[0] = FindComp<Image>(dmg, "Dmg_WheelFL");
+            damageWheelImages[1] = FindComp<Image>(dmg, "Dmg_WheelFR");
+            damageWheelImages[2] = FindComp<Image>(dmg, "Dmg_WheelRL");
+            damageWheelImages[3] = FindComp<Image>(dmg, "Dmg_WheelRR");
+        }
+
+        private static Image CreateDmgPart(Transform parent, string name, float x, float y, float w, float h, Color color)
+        {
+            RectTransform rt = CreateRect(name, parent);
+            PlaceTopLeft(rt, x, y, w, h);
+            Image img = rt.gameObject.AddComponent<Image>();
+            img.color = color;
+            img.raycastTarget = false;
+            return img;
+        }
+
+        private static int QuantizeDamageTier(float dmg01)
+        {
+            if (dmg01 < 0.05f) return 0;
+            if (dmg01 < 0.35f) return 1;
+            if (dmg01 < 0.65f) return 2;
+            return 3;
+        }
+
+        private static Color EvaluateDamageColor(int tier)
+        {
+            switch (tier)
+            {
+                case 1:  return CmrtHudTheme.IndicatorYellow;
+                case 2:  return DmgOrangeColor;
+                case 3:  return CmrtHudTheme.Red;
+                default: return DmgCleanColor;
+            }
+        }
+
+        private void UpdateDamageIndicator(float dt)
+        {
+            if (damageGroup == null || vehiclePhysics == null) return;
+            CarDamageState d = vehiclePhysics.Damage;
+
+            float maxDmg = Mathf.Max(
+                Mathf.Max(d.FrontWingLeft01, d.FrontWingRight01),
+                Mathf.Max(d.RearWing01, d.FloorPlank01));
+            bool anyPuncture = false;
+            for (int i = 0; i < 4; i++)
+            {
+                if (d.SuspensionDamage01[i] > maxDmg) maxDmg = d.SuspensionDamage01[i];
+                if (d.TyrePuncture01[i] > 0.15f)
+                {
+                    anyPuncture = true;
+                    if (d.TyrePuncture01[i] > maxDmg) maxDmg = d.TyrePuncture01[i];
+                }
+            }
+
+            float targetAlpha = (maxDmg >= 0.05f || anyPuncture) ? 1f : 0f;
+            if (Mathf.Abs(damageGroup.alpha - targetAlpha) > 0.005f)
+                damageGroup.alpha = Mathf.MoveTowards(damageGroup.alpha, targetAlpha, dt * 4.5f);
+            if (damageGroup.alpha <= 0.005f && targetAlpha <= 0f) return;
+
+            int pctInt = Mathf.Clamp(Mathf.RoundToInt(maxDmg * 100f), 0, 100);
+            if (damagePercentText != null && pctInt != lastDamagePctInt)
+            {
+                lastDamagePctInt = pctInt;
+                damagePercentText.text = DamagePctStrings[pctInt];
+                damagePercentText.color = EvaluateDamageColor(QuantizeDamageTier(maxDmg));
+            }
+
+            int fwLTier = QuantizeDamageTier(d.FrontWingLeft01);
+            if (damageFrontWingLeft != null && fwLTier != lastDmgFwLState)
+            {
+                lastDmgFwLState = fwLTier;
+                damageFrontWingLeft.color = EvaluateDamageColor(fwLTier);
+            }
+
+            int fwRTier = QuantizeDamageTier(d.FrontWingRight01);
+            if (damageFrontWingRight != null && fwRTier != lastDmgFwRState)
+            {
+                lastDmgFwRState = fwRTier;
+                damageFrontWingRight.color = EvaluateDamageColor(fwRTier);
+            }
+
+            int rwTier = QuantizeDamageTier(d.RearWing01);
+            if (damageRearWing != null && rwTier != lastDmgRwState)
+            {
+                lastDmgRwState = rwTier;
+                damageRearWing.color = EvaluateDamageColor(rwTier);
+            }
+
+            int flTier = QuantizeDamageTier(d.FloorPlank01);
+            if (damageFloorPlank != null && flTier != lastDmgFloorState)
+            {
+                lastDmgFloorState = flTier;
+                damageFloorPlank.color = EvaluateDamageColor(flTier);
+            }
+
+            bool pulseOn = Mathf.Sin(Time.unscaledTime * 11f) > 0f;
+            for (int i = 0; i < 4; i++)
+            {
+                int sTier = QuantizeDamageTier(d.SuspensionDamage01[i]);
+                if (damageSuspImages[i] != null && sTier != lastDmgSuspState[i])
+                {
+                    lastDmgSuspState[i] = sTier;
+                    damageSuspImages[i].color = EvaluateDamageColor(sTier);
+                }
+
+                bool punctured = d.TyrePuncture01[i] > 0.15f;
+                int wKey = punctured ? (pulseOn ? 11 : 10) : sTier;
+                if (damageWheelImages[i] != null && wKey != lastDmgWheelState[i])
+                {
+                    lastDmgWheelState[i] = wKey;
+                    if (punctured)
+                        damageWheelImages[i].color = pulseOn ? CmrtHudTheme.Red : new Color(0.45f, 0.08f, 0.08f, 0.9f);
+                    else
+                        damageWheelImages[i].color = sTier == 0 ? DmgWheelClean : EvaluateDamageColor(sTier);
+                }
+            }
         }
 
         private static void StretchFull(RectTransform rt)
