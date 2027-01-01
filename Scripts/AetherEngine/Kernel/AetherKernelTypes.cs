@@ -248,6 +248,76 @@ namespace Aether.Kernel
         }
     }
 
+    /// <summary>
+    /// Zero-allocation blittable 8-point aero lookup table (ride-height or AoA vs Cl/Cd)
+    /// used by AetherAcCarDataCompiler when importing Assetto Corsa aero.ini LUT files.
+    /// </summary>
+    [Serializable]
+    public struct AeroHeightLut8
+    {
+        public int Count;
+        public float H0, H1, H2, H3, H4, H5, H6, H7;
+        public float V0, V1, V2, V3, V4, V5, V6, V7;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void SetPoint(int index, float heightOrAoa, float value)
+        {
+            switch (index)
+            {
+                case 0: H0 = heightOrAoa; V0 = value; break;
+                case 1: H1 = heightOrAoa; V1 = value; break;
+                case 2: H2 = heightOrAoa; V2 = value; break;
+                case 3: H3 = heightOrAoa; V3 = value; break;
+                case 4: H4 = heightOrAoa; V4 = value; break;
+                case 5: H5 = heightOrAoa; V5 = value; break;
+                case 6: H6 = heightOrAoa; V6 = value; break;
+                case 7: H7 = heightOrAoa; V7 = value; break;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void GetPoint(int index, out float heightOrAoa, out float value)
+        {
+            switch (index)
+            {
+                case 0: heightOrAoa = H0; value = V0; break;
+                case 1: heightOrAoa = H1; value = V1; break;
+                case 2: heightOrAoa = H2; value = V2; break;
+                case 3: heightOrAoa = H3; value = V3; break;
+                case 4: heightOrAoa = H4; value = V4; break;
+                case 5: heightOrAoa = H5; value = V5; break;
+                case 6: heightOrAoa = H6; value = V6; break;
+                default: heightOrAoa = H7; value = V7; break;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public float Evaluate(float x)
+        {
+            int n = Count;
+            if (n <= 0) return 0f;
+            if (n == 1) return V0;
+            if (n > 8) n = 8;
+
+            GetPoint(0, out float h0, out float v0);
+            if (x <= h0) return v0;
+
+            for (int i = 1; i < n; i++)
+            {
+                GetPoint(i, out float h1, out float v1);
+                if (x <= h1)
+                {
+                    float span = h1 - h0;
+                    float t = span > 1e-6f ? (x - h0) / span : 0f;
+                    return AetherMath.Lerp(v0, v1, t);
+                }
+                h0 = h1;
+                v0 = v1;
+            }
+            return v0;
+        }
+    }
+
     /// <summary>Driver inputs sampled once per physics step.</summary>
     [Serializable]
     public struct DriverControlInput
@@ -634,6 +704,31 @@ namespace Aether.Kernel
         public TorqueCurveLut16 CustomTorqueCurve;
         public bool HasCustomGearRatios;
         public GearRatios8 CustomGearRatios;
+
+        // AC engine.ini / suspensions.ini / aero.ini / electronics.ini parity fields
+        public float EngineBrakeMaxNm;
+        public float AntiStallRpm;
+        public float CasterAngleDeg;
+        public float KingpinInclinationDeg;
+        public float ScrubRadiusM;
+        public float FrontWingAngleDeg;
+        public float RearWingAngleDeg;
+        public bool HasCustomAeroHeightLuts;
+        public AeroHeightLut8 FrontWingHeightClLut;
+        public AeroHeightLut8 DiffuserHeightClLut;
+        public AeroHeightLut8 DiffuserHeightCdLut;
+        public bool HasCustomAeroAoaLuts;
+        public AeroHeightLut8 FrontWingAoaClLut;
+        public AeroHeightLut8 RearWingAoaClLut;
+        public AeroHeightLut8 RearWingAoaCdLut;
+        public float TcSlipLimitHigh;
+        public float TcSlipLimitMed;
+        public float TcSlipLimitLow;
+        public float TcMinSpeedKph;
+        public float TcRateHz;
+        public float AbsSlipLimit;
+        public float AbsRateHz;
+
         public float MaxFrontBrakeTorqueNm;
         public float MaxRearBrakeTorqueNm;
         public float BrakeBiasFront01;
