@@ -44,12 +44,14 @@ namespace Aether.Kernel
         public float TotalLengthM => totalLengthM;
         public bool IsValid => nodes.Length >= 4 && totalLengthM > 10f;
 
-        public AetherSplineNode GetNode(int index)
+        private static readonly AetherSplineNode EmptyNode = default;
+
+        public ref readonly AetherSplineNode GetNode(int index)
         {
-            if (nodes == null || nodes.Length == 0) return default;
+            if (nodes == null || nodes.Length == 0) return ref EmptyNode;
             if (index < 0) index = 0;
             else if (index >= nodes.Length) index = nodes.Length - 1;
-            return nodes[index];
+            return ref nodes[index];
         }
 
         public void BuildClosedLoop(
