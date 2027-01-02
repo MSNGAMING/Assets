@@ -19,8 +19,34 @@ namespace Aether.Kernel
         public SimRenderSnapshot PrevSnapshot;
         public SimRenderSnapshot CurrSnapshot;
         public double SimTimeS;
+        public uint TickIndex;
         public float FixedStepS;
         public float AccumulatorS;
+
+        public AetherKernelFullState CaptureFullState()
+        {
+            var full = new AetherKernelFullState
+            {
+                TickIndex = TickIndex,
+                SimTimeS = SimTimeS,
+                EnvState = EnvState,
+                State = State
+            };
+            full.StateHash64 = AetherStateSerializer.ComputeStateHash64(in full);
+            return full;
+        }
+
+        public ulong ComputeStateHash64()
+        {
+            var full = new AetherKernelFullState
+            {
+                TickIndex = TickIndex,
+                SimTimeS = SimTimeS,
+                EnvState = EnvState,
+                State = State
+            };
+            return AetherStateSerializer.ComputeStateHash64(in full);
+        }
 
         public void Initialize(in CarConfig2026 config, Vec3 startPosWorld, Quat startRotWorld, bool startWithBlankets = true)
         {
@@ -37,6 +63,7 @@ namespace Aether.Kernel
             };
             EnvState.AirDensityRatio = EnvState.AirDensityKgM3 / AetherEnvironmentKernel.StandardAirDensityKgM3;
             SimTimeS = 0.0;
+            TickIndex = 0u;
             FixedStepS = 1f / 333f; // Kunos-grade 333 Hz deterministic core (tunable to 250-400 Hz)
             AccumulatorS = 0f;
 
@@ -364,6 +391,7 @@ namespace Aether.Kernel
             State.AccelLocalMps2 = State.RotationWorld.InverseRotate(worldAccel);
 
             SimTimeS += dt;
+            TickIndex++;
             CaptureSnapshot(out CurrSnapshot);
         }
 
