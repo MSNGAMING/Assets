@@ -959,9 +959,75 @@ namespace Aether.Driving
             }
         }
 
+        private DriverControlInput lastSampledInput;
+        private bool replayPlaybackActive;
+
+        public DriverControlInput LastSampledInput => lastSampledInput;
+
+        public void SetExternalDirtyAirFactor(float factor01)
+        {
+            kernel.State.DirtyAirFactor01 = Mathf.Clamp01(factor01);
+        }
+
+        public void SetReplayPlaybackActive(bool active)
+        {
+            replayPlaybackActive = active;
+            if (body != null)
+            {
+                body.isKinematic = active;
+                if (active)
+                {
+                    body.linearVelocity = Vector3.zero;
+                    body.angularVelocity = Vector3.zero;
+                }
+            }
+        }
+
+        public void ApplyReplayPose(in AetherCompactPoseFrame pose)
+        {
+            Vector3 p = ToUnity(pose.PositionWorld);
+            Quaternion r = new Quaternion(pose.RotationWorld.X, pose.RotationWorld.Y, pose.RotationWorld.Z, pose.RotationWorld.W);
+            transform.SetPositionAndRotation(p, r);
+            if (body != null)
+            {
+                body.position = p;
+                body.rotation = r;
+            }
+            kernel.State.PositionWorld = pose.PositionWorld;
+            kernel.State.RotationWorld = pose.RotationWorld;
+            kernel.State.LinearVelWorld = pose.LinearVelWorld;
+            kernel.State.EngineRpm = pose.EngineRpm;
+            kernel.State.Gear = pose.Gear;
+            kernel.State.ActiveAeroBlend01 = pose.ActiveAeroBlend01;
+        }
+
+        public void RestoreDeterministicState(in AetherKernelFullState snap)
+        {
+            kernel.TickIndex = snap.TickIndex;
+            kernel.SimTimeS = snap.SimTimeS;
+            kernel.EnvState = snap.EnvState;
+            kernel.State = snap.State;
+
+            Vector3 p = ToUnity(snap.State.PositionWorld);
+            Quaternion r = new Quaternion(snap.State.RotationWorld.X, snap.State.RotationWorld.Y, snap.State.RotationWorld.Z, snap.State.RotationWorld.W);
+            transform.SetPositionAndRotation(p, r);
+            if (body != null)
+            {
+                body.position = p;
+                body.rotation = r;
+                if (!body.isKinematic)
+                {
+                    body.linearVelocity = ToUnity(snap.State.LinearVelWorld);
+                    body.angularVelocity = ToUnity(snap.State.AngularVelWorld);
+                }
+            }
+            kernel.CaptureSnapshot(out kernel.CurrSnapshot);
+            kernel.PrevSnapshot = kernel.CurrSnapshot;
+        }
+
         private void FixedUpdate()
         {
-            if (!kernelInitialized || body == null) return;
+            if (!kernelInitialized || body == null || replayPlaybackActive) return;
 
             if (driveInput != null)
                 driveInput.SetVehicleSpeedMps(body.linearVelocity.magnitude);
@@ -976,6 +1042,7 @@ namespace Aether.Driving
             kernel.Config = config;
 
             SampleDriverInput(out DriverControlInput ctrl);
+            lastSampledInput = ctrl;
 
             // Guarantee >= 4 substeps even on mobile so stiff F1 springs/packers never destabilize at 100 Hz
             int steps = Mathf.Clamp(physicsSubSteps, 4, 8);

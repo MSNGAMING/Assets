@@ -25,7 +25,10 @@ namespace Aether.Kernel
         Intermediate = 5,
         FullWet = 6,
         Gt3DryDhe = 7,
-        Gt3WetWhb = 8
+        Gt3WetWhb = 8,
+        ClassicF1Grooved = 9,
+        Gt4EnduranceSlick = 10,
+        HypercarMichelinDry = 11
     }
 
     public enum VehicleClassKind : byte
@@ -33,7 +36,12 @@ namespace Aether.Kernel
         Formula2026 = 0,
         Gt3MidEngine = 1,
         Gt3FrontMid = 2,
-        Gt3RearEngine = 3
+        Gt3RearEngine = 3,
+        ClassicF1V10 = 4,
+        ClassicF1V8 = 5,
+        Gt4Production = 6,
+        HypercarLmhAwd = 7,
+        HypercarLmdhRwd = 8
     }
 
     public enum KernelHandlingAssistMode : byte
@@ -392,6 +400,10 @@ namespace Aether.Kernel
         // Carbon-Carbon Brakes
         public float BrakeDiscTempC;
         public float AppliedBrakeTorqueNm;
+        public float TempSurfaceFlashC;
+        public float FlatSpotAngleRad;
+        public float FlatSpotVibNm;
+        public float BrakeGlaze01;
 
         // Surface telemetry
         public SurfaceKind ContactSurface;
@@ -451,6 +463,30 @@ namespace Aether.Kernel
         // Steering Rack & Dynamic Counter-Steer Assist
         public float SteeringRackTorqueNm;
         public float CounterSteerAssistDeg;  // 0 in SimRaw; subtle catch-slide assist in CodemastersEdge/MobileForgiving
+
+        // Extended Sim v5 state fields (used by AetherStateSerializer / multi-class models)
+        public float SkidBlockBottoming01;
+        public float EngineWaterTempC;
+        public float EngineOilTempC;
+        public float BatteryTempC;
+        public float PowertrainThermalDerate01;
+        public float TcSparkCut01;
+        public float TcMgukTrim01;
+        public float TcSparkPhase01;
+        public float PrevRearMaxSlipRatio;
+        public float AbsPulsePhase01;
+        public float DrivelineTwistRad;
+        public float DrivelineTwistVelRadS;
+        public float FuelSloshLocalX;
+        public float FuelSloshLocalZ;
+        public float FuelSloshVelX;
+        public float FuelSloshVelZ;
+        public float ChassisTorsionRad;
+        public float ChassisTorsionVelRadS;
+        public float FrontMgukPowerKw;
+        public float VirtualEnergyMj;
+        public float LiveFrontRollCenterM;
+        public float LiveRearRollCenterM;
 
         // 4 Corners & Damage
         public Corner4<WheelSimState> Wheels;
@@ -634,6 +670,21 @@ namespace Aether.Kernel
         public TorqueCurveLut16 CustomTorqueCurve;
         public bool HasCustomGearRatios;
         public GearRatios8 CustomGearRatios;
+
+        // Multi-class powertrain, anti-stall, chassis torsion & fuel-slosh fields (Sim v5 parity)
+        public bool IsNaturallyAspirated;
+        public bool HasFrontAxleMgukAwd;
+        public float FrontMgukDeployMinKph;
+        public float FrontMgukMaxKw;
+        public float TotalPowertrainCapKw;
+        public float BopHighSpeedPowerDeltaKw;
+        public float MaxVirtualEnergyMj;
+        public float AntiStallRpm;
+        public float EngineBrakeMaxNm;
+        public float ChassisTorsionalStiffnessNmPerRad;
+        public float ChassisTorsionalDampingNmsPerRad;
+        public float FuelTankSloshAmplitudeM;
+
         public float MaxFrontBrakeTorqueNm;
         public float MaxRearBrakeTorqueNm;
         public float BrakeBiasFront01;
